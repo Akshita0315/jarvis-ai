@@ -1,103 +1,96 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jarvis_device/jarvis_device.dart';
+import 'package:jarvis_mobile/router/command_matcher.dart';
+import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
 
+import 'fake_device.dart';
+
+/// The rules themselves are tested in Kotlin, where they are enforced.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late ToolCatalog catalog;
+  late CommandMatcher matcher;
+  late FakeDevice device;
+  late FastPath fastPath;
 
-  // Loads the bundled asset, so this also proves the app can find it.
-  setUpAll(() async => catalog = await ToolCatalog.load());
-
-  ToolExecutor executorFor(String name, ToolHandler handler) =>
-      ToolExecutor(catalog, {name: handler});
-
-  test('runs a tool with valid arguments', () async {
-    Map<String, Object?>? received;
-    final executor = executorFor('set_flashlight', (args) async {
-      received = args;
-      return {'on': true};
-    });
-
-    final result = await executor.run('set_flashlight', {'on': true});
-
-    expect(result, isA<ToolSuccess>());
-    expect(received, {'on': true});
+  // Loads the bundled assets, so this also proves the app can find them.
+  setUpAll(() async {
+    matcher = await CommandMatcher.load(await ToolCatalog.load());
   });
 
-  test('never runs a tool with bad arguments', () async {
-    final executor = executorFor(
-      'set_flashlight',
-      (_) async => fail('must not run'),
-    );
+  setUp(() {
+    device = FakeDevice();
+    fastPath = FastPath(matcher, ToolExecutor(device));
+  });
 
-    for (final args in <Map<String, Object?>>[
-      {},
-      {'on': 'yes'},
-      {'on': true, 'extra': 1},
+  test('a command is proposed in its own session, with its words', () async {
+    device.data = {'stream': 'media', 'level': 50};
+    final reply = await fastPath.handle('set volume to 50');
+
+    expect(device.words, ['set volume to 50']);
+    final (session, tool, args) = device.proposals.single;
+    expect((session, tool), ('session 1', 'set_volume'));
+    expect(args, {'stream': 'media', 'level': 50});
+    expect(reply, (text: 'Media volume 50 percent.', ok: true));
+  });
+
+  test('refusals, failures and dry runs are never reported as done', () async {
+    device.message = 'Because.';
+    for (final (status, ok) in [
+      (PolicyStatus.refused, false),
+      (PolicyStatus.failed, false),
+      (PolicyStatus.dryRun, true),
     ]) {
-      final result = await executor.run('set_flashlight', args);
-      expect(
-        (result as ToolFailure).code,
-        'invalid_arguments',
-        reason: '$args',
-      );
+      device.status = status;
+      expect(await fastPath.handle('torch on'), (text: 'Because.', ok: ok));
     }
   });
 
-  test('sensitive tools wait for confirmation', () async {
-    var sent = 0;
-    final executor = executorFor('send_sms', (_) async {
-      sent++;
-      return {};
-    });
-    final args = {'number': '555', 'message': 'Running late'};
-
-    expect(await executor.run('send_sms', args), isA<ToolNeedsConfirmation>());
-    expect(sent, 0);
-
-    expect(
-      await executor.run('send_sms', args, confirmed: true),
-      isA<ToolSuccess>(),
-    );
-    expect(sent, 1);
+  test('stop reaches the engine although no phrase matches it', () async {
+    final reply = await fastPath.handle('jarvis stop');
+    expect(reply!.ok, isFalse);
+    expect(reply.text, contains('stopped'));
+    expect(await fastPath.handle('torch on'), reply);
+    expect(device.proposals, isEmpty);
   });
 
-  test('screen taps are treated as sensitive', () async {
-    final executor = executorFor(
-      'tap_element',
-      (_) async => fail('must not run'),
-    );
-    expect(
-      await executor.run('tap_element', {'element_id': '1'}),
-      isA<ToolNeedsConfirmation>(),
-    );
+  test('unmatched phrases are left for the smart path', () async {
+    expect(await fastPath.handle("message mom I'm late"), isNull);
+    expect(device.proposals, isEmpty);
   });
 
-  test('tools without a handler are unavailable', () async {
-    final executor = executorFor('set_flashlight', (_) async => {});
-
-    expect(executor.available.map((tool) => tool.name), ['set_flashlight']);
-    final result = await executor.run('get_device_status', {});
-    expect((result as ToolFailure).code, 'unknown_tool');
-  });
-
-  test('native errors become failures', () async {
-    final executor = executorFor(
-      'set_flashlight',
-      (_) async =>
-          throw PlatformException(code: 'no_flashlight', message: 'No'),
-    );
-    final result = await executor.run('set_flashlight', {'on': true});
-    expect((result as ToolFailure).code, 'no_flashlight');
-  });
-
-  test('rejects handlers for Windows-only or unknown tools', () {
-    expect(
-      () => executorFor('delete_file', (_) async => {}),
-      throwsArgumentError,
-    );
-    expect(() => executorFor('nope', (_) async => {}), throwsArgumentError);
+  test('results become short spoken replies', () {
+    for (final (tool, data, reply) in <(String, Map<String, Object?>, String)>[
+      ('set_flashlight', {'on': true}, 'Flashlight on.'),
+      ('set_volume', {'stream': 'media', 'level': 0}, 'Media muted.'),
+      ('set_do_not_disturb', {'on': true}, 'Do Not Disturb on.'),
+      ('media_control', {'action': 'next'}, 'Done.'),
+      ('open_app', {'opened': 'Maps'}, 'Opening Maps.'),
+      (
+        'open_settings_panel',
+        {'panel': 'wifi'},
+        'Here are the Wi-Fi settings.',
+      ),
+      (
+        'get_device_status',
+        {'battery_percent': 64, 'charging': true},
+        'Battery is at 64 percent and charging.',
+      ),
+      (
+        'set_alarm',
+        {
+          'hour': 6,
+          'minute': 0,
+          'days': ['mon', 'tue'],
+        },
+        'Alarm set for 6:00 AM, every Monday, Tuesday.',
+      ),
+      ('set_timer', {'seconds': 3900}, 'Timer set for 1 hour 5 minutes.'),
+      ('open_url', {'url': 'https://example.com/a'}, 'Opening example.com.'),
+      ('navigate_to', {'destination': 'Agra'}, 'Directions to Agra.'),
+    ]) {
+      expect(describe(tool, data), reply);
+    }
   });
 }

@@ -2,6 +2,10 @@ import 'package:pigeon/pigeon.dart';
 
 // The whole Dart <-> Kotlin interface. After editing, run from this package:
 //   dart run pigeon --input pigeon/device_api.dart
+//
+// Dart may propose actions and stop JARVIS, never confirm an action or loosen
+// a rule. Do not add a method that changes the phone: add an Action in Kotlin,
+// so that the policy engine checks it.
 @ConfigurePigeon(
   PigeonOptions(
     dartPackageName: 'jarvis_device',
@@ -11,71 +15,42 @@ import 'package:pigeon/pigeon.dart';
     kotlinOptions: KotlinOptions(package: 'com.jarvis.jarvis_device'),
   ),
 )
-class DeviceStatus {
-  DeviceStatus({
-    required this.batteryPercent,
-    required this.charging,
-    required this.hasFlashlight,
-    required this.flashlightOn,
-    required this.model,
-    required this.androidVersion,
+enum PolicyStatus { done, dryRun, refused, failed }
+
+class PolicyResult {
+  PolicyResult({
+    required this.status,
+    this.code,
+    this.message,
+    required this.dataJson,
   });
 
-  /// Null when the phone does not report a level.
-  int? batteryPercent;
-  bool charging;
-  bool hasFlashlight;
-  bool flashlightOn;
-  String model;
-  String androidVersion;
-}
+  PolicyStatus status;
+  String? code;
 
-// Names match the values in shared/tools.json.
-enum VolumeStream { media, ring, alarm, call }
-
-enum SettingsPanel {
-  wifi,
-  bluetooth,
-  internet,
-  nfc,
-  volume,
-  display,
-  battery,
-  location,
-  apps,
-}
-
-enum MediaAction { play, pause, toggle, next, previous, stop }
-
-class InstalledApp {
-  InstalledApp({required this.label, required this.packageName});
-
-  String label;
-  String packageName;
+  /// Written to be spoken. Null when [dataJson] says it all.
+  String? message;
+  String dataJson;
 }
 
 @HostApi()
 abstract class JarvisDeviceApi {
-  void setFlashlight(bool on);
-  DeviceStatus getDeviceStatus();
+  /// Starts a command typed or tapped in the app and returns its session. Null
+  /// when JARVIS is stopped, including when [words] are what stopped it.
+  String? beginCommand(String words);
 
-  /// Volumes and brightness are percentages. Setters return the new value.
-  int getVolume(VolumeStream stream);
-  int setVolume(VolumeStream stream, int percent);
-  int getBrightness();
-  int setBrightness(int percent);
+  /// Proposes one tool call. The policy engine decides whether it runs.
+  @asyncCallback
+  PolicyResult submit(String session, String tool, String argumentsJson);
+
+  void stopEverything();
+
+  /// Opens the native screen with the kill switch, dry run, apps and log.
+  void openSafety();
+
   bool canSetBrightness();
   void openBrightnessPermission();
 
-  void setDoNotDisturb(bool on);
-  void mediaControl(MediaAction action);
-
-  List<InstalledApp> getInstalledApps();
-  void openApp(String packageName);
-  void openSettingsPanel(SettingsPanel panel);
-  void openUrl(String url);
-
-  /// [days] uses 1 for Monday to 7 for Sunday; empty means once.
-  void setAlarm(int hour, int minute, String? label, List<int> days);
-  void setTimer(int seconds, String? label);
+  /// Shows the notification with the Stop button, once notifications are allowed.
+  void showStopButton();
 }

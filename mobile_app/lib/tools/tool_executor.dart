@@ -1,10 +1,6 @@
-import 'package:flutter/services.dart';
+import 'dart:convert';
 
-import 'tool_catalog.dart';
-
-typedef ToolHandler = Future<Map<String, Object?>> Function(
-  Map<String, Object?> args,
-);
+import 'package:jarvis_device/jarvis_device.dart';
 
 sealed class ToolResult {
   const ToolResult();
@@ -15,9 +11,10 @@ class ToolSuccess extends ToolResult {
   final Map<String, Object?> data;
 }
 
-/// The tool did not run. Ask the user, then call again with `confirmed: true`.
-class ToolNeedsConfirmation extends ToolResult {
-  const ToolNeedsConfirmation();
+/// Every rule allowed it, but dry run is on, so nothing was done.
+class ToolDryRun extends ToolResult {
+  const ToolDryRun(this.message);
+  final String message;
 }
 
 class ToolFailure extends ToolResult {
@@ -26,48 +23,34 @@ class ToolFailure extends ToolResult {
   final String message;
 }
 
-/// The only way tools run, whether the fast path, Claude or a button asked.
+/// Sends proposed tool calls to the native policy engine.
 ///
-/// Arguments are checked and confirmation is enforced here, on the phone, so
-/// neither can be skipped by whatever chose the tool.
+/// The engine decides whether anything runs: it checks the arguments, asks the
+/// user and keeps the log. Nothing here can approve an action.
 class ToolExecutor {
-  ToolExecutor(this.catalog, this._handlers) {
-    for (final name in _handlers.keys) {
-      if (!(catalog[name]?.platforms.contains('android') ?? false)) {
-        throw ArgumentError('$name is not an Android tool in the catalog');
-      }
-    }
-  }
+  ToolExecutor(this._device);
 
-  final ToolCatalog catalog;
-  final Map<String, ToolHandler> _handlers;
+  final JarvisDeviceApi _device;
 
-  /// Tools this version of the app can run.
-  Iterable<ToolSpec> get available =>
-      catalog.tools.where((tool) => _handlers.containsKey(tool.name));
+  /// Starts a command and returns its session, or null when JARVIS is stopped.
+  ///
+  /// [words] are what the user typed; leave them empty for a button.
+  Future<String?> begin([String words = '']) => _device.beginCommand(words);
 
   Future<ToolResult> run(
-    String name,
-    Map<String, Object?> args, {
-    bool confirmed = false,
-  }) async {
-    final spec = catalog[name];
-    final handler = _handlers[name];
-    if (spec == null || handler == null) {
-      return ToolFailure('unknown_tool', 'I cannot do "$name" yet.');
-    }
-    final problems = spec.problemsWith(args);
-    if (problems.isNotEmpty) {
-      return ToolFailure('invalid_arguments', problems.join('; '));
-    }
-    // riskyTarget counts as always until screen control can judge the target.
-    if (spec.confirm != Confirm.never && !confirmed) {
-      return const ToolNeedsConfirmation();
-    }
-    try {
-      return ToolSuccess(await handler(args));
-    } on PlatformException catch (error) {
-      return ToolFailure(error.code, error.message ?? 'That did not work.');
-    }
+    String session,
+    String tool,
+    Map<String, Object?> args,
+  ) async {
+    final result = await _device.submit(session, tool, jsonEncode(args));
+    final message = result.message ?? 'That did not work.';
+    return switch (result.status) {
+      PolicyStatus.done => ToolSuccess(
+        jsonDecode(result.dataJson) as Map<String, Object?>,
+      ),
+      PolicyStatus.dryRun => ToolDryRun(message),
+      PolicyStatus.refused ||
+      PolicyStatus.failed => ToolFailure(result.code ?? 'error', message),
+    };
   }
 }

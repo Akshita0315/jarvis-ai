@@ -25,7 +25,14 @@ class ToolCatalogTest(unittest.TestCase):
                 self.assertLessEqual(
                     set(tool["platforms"]), {"android", "windows", "backend"}
                 )
-                self.assertIn(tool["confirm"], {"never", "always", "risky_target"})
+                # The phone's tier is enforced in Kotlin; confirm is Windows only.
+                windows = "windows" in tool["platforms"]
+                self.assertEqual("confirm" in tool, windows)
+                if windows:
+                    self.assertIn(tool["confirm"], {"never", "always"})
+                self.assertEqual("tier" in tool, tool["platforms"] != ["windows"])
+                if "tier" in tool:
+                    self.assertIn(tool["tier"], {0, 1, 2})
                 self.assertIn(tool["milestone"], set("abcdef"))
                 self.assertIsInstance(tool["offline"], bool)
 
@@ -44,13 +51,14 @@ class ToolCatalogTest(unittest.TestCase):
                         re.compile(prop["pattern"])
 
     def test_sensitive_tools_always_confirm(self):
-        for name in (
-            "place_call", "send_sms", "reply_to_notification", "delete_file",
-            "create_file", "append_to_file", "dismiss_notifications",
-            "create_calendar_event",
-        ):
+        for name in ("create_file", "append_to_file", "delete_file"):
             self.assertEqual(TOOLS[name]["confirm"], "always", name)
-        self.assertEqual(TOOLS["tap_element"]["confirm"], "risky_target")
+        for name in (
+            "place_call", "send_sms", "reply_to_notification", "open_url",
+            "dismiss_notifications", "create_calendar_event", "tap_element",
+            "type_text", "save_memory",
+        ):
+            self.assertEqual(TOOLS[name]["tier"], 2, name)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.Looper
+import com.jarvis.jarvis_device.policy.ToolError
 
 /** Torch control. Android needs no camera permission for this. */
 internal class Flashlight(context: Context) {
@@ -40,16 +41,14 @@ internal class Flashlight(context: Context) {
 
     fun set(on: Boolean) {
         val id = cameraId
-            ?: throw FlutterError("no_flashlight", "This phone has no flashlight.")
+            ?: throw ToolError("no_flashlight", "This phone has no flashlight.")
         try {
             cameras.setTorchMode(id, on)
             isOn = on
         } catch (_: CameraAccessException) {
-            throw FlutterError(
+            throw ToolError(
                 "flashlight_busy", "Another app is using the camera.",
             )
         }
     }
-
-    fun close() = cameras.unregisterTorchCallback(callback)
 }

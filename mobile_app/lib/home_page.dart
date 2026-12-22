@@ -1,3 +1,4 @@
+import 'package:jarvis_device/jarvis_device.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'command_box.dart';
@@ -8,11 +9,13 @@ import 'tools/tool_executor.dart';
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
+    required this.device,
     required this.executor,
     required this.fastPath,
     required this.setup,
   });
 
+  final JarvisDeviceApi device;
   final ToolExecutor executor;
   final FastPath fastPath;
   final List<SetupItem> setup;
@@ -26,6 +29,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, Object?>? _status;
   List<bool>? _granted;
   String? _error;
+  bool _stopped = false;
 
   @override
   void initState() {
@@ -42,27 +46,35 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refresh() async {
-    final result = await widget.executor.run('get_device_status', const {});
+    final session = await widget.executor.begin();
+    final result = session == null
+        ? null
+        : await widget.executor.run(session, 'get_device_status', const {});
     final granted = [for (final item in widget.setup) await item.isGranted()];
+    // Notifications may only just have been allowed.
+    await widget.device.showStopButton();
     if (!mounted) return;
     setState(() {
       _granted = granted;
-      _error = null;
-      switch (result) {
-        case ToolSuccess(:final data):
-          _status = data;
-        case ToolFailure(:final message):
-          _error = message;
-        case ToolNeedsConfirmation():
-          break;
-      }
+      _stopped = session == null;
+      _error = result is ToolFailure ? result.message : null;
+      _status = result is ToolSuccess ? result.data : null;
     });
   }
 
-  Future<void> _setFlashlight(bool on) async {
-    final result = await widget.executor.run('set_flashlight', {'on': on});
+  Future<void> _stop() async {
+    await widget.device.stopEverything();
     await _refresh();
-    if (result case ToolFailure(:final message) when mounted) {
+  }
+
+  Future<void> _setFlashlight(bool on) async {
+    final session = await widget.executor.begin();
+    final result = session == null
+        ? null
+        : await widget.executor.run(session, 'set_flashlight', {'on': on});
+    await _refresh();
+    if (!mounted) return;
+    if (result case ToolFailure(:final message) || ToolDryRun(:final message)) {
       setState(() => _error = message);
     }
   }
@@ -91,6 +103,18 @@ class _HomePageState extends State<HomePage> {
                 leading: const Icon(Icons.error_outline),
                 title: Text(error),
               ),
+            ListTile(
+              leading: Icon(_stopped ? Icons.block : Icons.shield_outlined),
+              title: Text(_stopped ? 'JARVIS is stopped' : 'JARVIS is on'),
+              subtitle: const Text('Safety, allowed apps and activity log'),
+              onTap: widget.device.openSafety,
+              trailing: _stopped
+                  ? null
+                  : FilledButton.tonal(
+                      onPressed: _stop,
+                      child: const Text('Stop'),
+                    ),
+            ),
             CommandBox(fastPath: widget.fastPath, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),
             ListTile(
@@ -98,7 +122,7 @@ class _HomePageState extends State<HomePage> {
               title: Text(battery == null ? 'Battery' : 'Battery $battery%'),
               subtitle: Text(
                 status == null
-                    ? 'Checking...'
+                    ? 'Not available'
                     : '${status['charging'] == true ? 'Charging' : 'Not charging'}'
                           ' · ${status['model']} · Android ${status['android_version']}',
               ),

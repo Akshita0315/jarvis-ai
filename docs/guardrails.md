@@ -1,0 +1,63 @@
+# Guardrails
+
+What JARVIS may do on the phone is decided by a **policy engine in Kotlin**, never by the language model, the backend or Flutter. They can propose actions; only the engine can run them. Any failed check, error or unknown value means no.
+
+**Status:** the engine and everything marked "now" below is written and unit tested. The rest arrives with the milestone shown. A Tier 2 tool is added only together with its guardrails and tests.
+
+## How an action runs
+
+```mermaid
+flowchart LR
+  you["You: voice or in-app command"] --> session["Session, started natively"]
+  session --> proposer["Flutter matcher or Claude"]
+  proposer -->|"tool + arguments"| engine["Policy engine"]
+  engine --> phone["Phone"]
+  engine --> log["Activity log"]
+  engine <-->|"Tier 2"| ask["Native Confirm screen"]
+```
+
+Checks, in order: kill switch, live session, allowlist, arguments, codes and passwords, allowed app, tier, limits, confirmation, phone unlocked, dry run, log. Then the action runs once.
+
+Code: `mobile_app/packages/jarvis_device/android/src/main/kotlin/com/jarvis/jarvis_device/policy/`. It has no Android imports, so its tests run on the PC.
+
+## Tiers
+
+The tier is part of each `Action` in Kotlin, so an action without one does not compile. `shared/tools.json` repeats it for people and for Claude; a test keeps the two equal.
+
+| Tier | Rule | Tools |
+|---|---|---|
+| 0 | Read only, no question | `get_device_status`, `open_app` (now); `find_contact`*, `list_calendar_events`*, `search_memories`*, `get_time`, `get_weather` (d); `list_notifications`*, `get_now_playing` (f) |
+| 1 | Reversible, no question | `set_flashlight`, `set_volume`, `set_brightness`, `set_do_not_disturb`, `media_control`, `set_alarm`, `set_timer`, `set_reminder`, `open_settings_panel`, `web_search`, `navigate_to` (now); `read_screen`*, `scroll`*, `wait_for_element`*, `take_screenshot`*, `global_action` (e); `open_notification`* (f) |
+| 2 | A yes every time, phone unlocked | `open_url` (now); `place_call`, `send_sms`, `send_chat_message`, `create_calendar_event`, `update_calendar_event`, `save_memory` (d); `tap_element`, `type_text` (e); `reply_to_notification`, `dismiss_notifications`, `share_file` (f) |
+| 3 | Forbidden: no such action exists | Factory reset, installing or removing apps, permissions, screen lock, device admin, developer options, payments, deleting files, photos, contacts, messages or events, accounts, passwords, loosening these rules |
+
+\* Also needs the phone unlocked, because it shows private data or controls the screen.
+
+- `open_url` is Tier 1 when the user named that exact address. Only `https`, and always in a browser.
+- Once a command has read outside text (screen, notification, web), `web_search`, `navigate_to` and `open_url` become Tier 2, because they could carry that text away.
+- `open_app` opens only apps ticked in Safety. New apps start unticked.
+- Commands typed in the app are limited to Tier 0 and 1.
+- **Not possible, so there is no tool:** switching Wi-Fi, Bluetooth or the hotspot, and posting to social media.
+
+## Rules
+
+| Rule | Now | Later |
+|---|---|---|
+| Confirmation | Native screen; 15 seconds from when it is shown; one action, one use | (c) spoken "yes, send" after a spoken readback |
+| Locked phone | Tier 2 needs Android's own unlock first | |
+| Limits | 3 confirmed actions a minute. 3 failures in 5 minutes lock Tier 2 for 10 minutes, across restarts | |
+| Kill switch | Notification button, app button, typed "Jarvis stop". Turning it back on needs fingerprint or PIN | (c) spoken |
+| Codes and passwords | An action containing one is refused | (e), (f) hidden from screen and notification text before anything else sees it |
+| Protected apps | Never opened: payment, bank, wallet, password and authenticator apps, any app that opens UPI links (except WhatsApp), Settings, Play Store | (e), (f) never read or tapped |
+| Activity log | Every action, tier, confirmation and result. On the phone only, not backed up, never the user's own words | |
+| Dry run | Runs every check and says what would happen | |
+| Crash | Open questions are dropped. An interrupted action is marked "unknown" and never repeated | |
+| Speaker check, music on the speaker | | (c) optional voice match; only media, volume and stop while music plays |
+| Backend | | (d) the phone makes every request; rotating token; the backend cannot push |
+
+## Limits of this design
+
+- Finding codes and passwords uses patterns. Unclear cases are hidden or refused, but an unusual format can slip through, and a harmless request may be refused.
+- Android offers no direct way to ask whether a screen is protected. (e) will test this with a screenshot attempt, which needs Android 14 and a check on the real phone.
+- A good recording can fool voice matching, so it is only an extra check.
+- Flutter and the engine share one app. The engine protects against wrong or manipulated proposals, not against malicious code inside the app, a rooted phone or someone with USB debugging access.

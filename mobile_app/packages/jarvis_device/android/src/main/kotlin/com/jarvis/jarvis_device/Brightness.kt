@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.provider.Settings.System.SCREEN_BRIGHTNESS
 import android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE
 import android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+import com.jarvis.jarvis_device.policy.ToolError
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -28,16 +29,16 @@ internal class Brightness(private val context: Context) {
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 
-    fun get(): Long {
+    fun get(): Int {
         val stored = Settings.System.getInt(context.contentResolver, SCREEN_BRIGHTNESS, MAX)
         val x = (stored - MIN).coerceIn(0, MAX - MIN) * 12.0 / (MAX - MIN)
         val slider = if (x <= 1) sqrt(x) * R else A * ln(x - B) + C
-        return (slider * 100).roundToInt().coerceIn(0, 100).toLong()
+        return (slider * 100).roundToInt().coerceIn(0, 100)
     }
 
-    fun set(percent: Long): Long {
+    fun set(percent: Int): Int {
         if (!isAllowed) {
-            throw FlutterError(
+            throw ToolError(
                 "needs_permission", "Allow changing brightness in JARVIS setup first.",
             )
         }

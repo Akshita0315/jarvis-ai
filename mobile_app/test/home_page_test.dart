@@ -7,13 +7,13 @@ import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_device.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late ToolCatalog catalog;
   late CommandMatcher matcher;
   setUpAll(() async {
-    catalog = await ToolCatalog.load();
-    matcher = await CommandMatcher.load(catalog);
+    matcher = await CommandMatcher.load(await ToolCatalog.load());
   });
 
   testWidgets('shows status, switches the torch and asks for permission', (
@@ -21,20 +21,23 @@ void main() {
   ) async {
     var torch = false;
     var microphone = false;
-    final executor = ToolExecutor(catalog, {
-      'set_flashlight': (args) async => {'on': torch = args['on']! as bool},
-      'get_device_status': (_) async => {
-        'battery_percent': 80,
-        'charging': false,
-        'has_flashlight': true,
-        'flashlight_on': torch,
-        'model': 'Test Phone',
-        'android_version': '15',
-      },
-    });
+    final device = FakeDevice()
+      ..answer = (tool, args) => switch (tool) {
+        'set_flashlight' => {'on': torch = args['on']! as bool},
+        _ => {
+          'battery_percent': 80,
+          'charging': false,
+          'has_flashlight': true,
+          'flashlight_on': torch,
+          'model': 'Test Phone',
+          'android_version': '15',
+        },
+      };
+    final executor = ToolExecutor(device);
     await tester.pumpWidget(
       MaterialApp(
         home: HomePage(
+          device: device,
           executor: executor,
           fastPath: FastPath(matcher, executor),
           setup: [
@@ -73,5 +76,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Allow'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('Allowed')), findsOneWidget);
+
+    await tester.ensureVisible(find.text('JARVIS is on'));
+    await tester.tap(find.text('JARVIS is on'));
+    expect(device.safetyOpened, isTrue);
+
+    await tester.tap(find.text('Stop'));
+    await tester.pumpAndSettle();
+    expect(device.stopped, isTrue);
+    expect(find.text('JARVIS is stopped'), findsOneWidget);
+    expect(find.text('Stop'), findsNothing);
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
   });
 }

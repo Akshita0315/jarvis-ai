@@ -1,0 +1,98 @@
+package com.jarvis.jarvis_device
+
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import com.jarvis.jarvis_device.policy.ActionRunner
+import com.jarvis.jarvis_device.policy.AppGate
+import com.jarvis.jarvis_device.policy.PolicyEngine
+import com.jarvis.jarvis_device.policy.SafetyStore
+
+/** The one policy engine of this app, and what belongs to it. */
+internal class Safety private constructor(private val context: Context) {
+    val store: SafetyStore = PreferencesStore(context)
+    val log = DatabaseLog(context)
+    val brightness = Brightness(context)
+    private val launcher = Launcher(context)
+    val apps = AppGate(store, launcher::installedApps, launcher::paymentApps)
+
+    val engine = PolicyEngine(
+        store, log, apps,
+        confirmer = ScreenConfirmer(context),
+        runner = ActionRunner(AndroidPhone(context, launcher, brightness)),
+        isLocked = context.getSystemService(KeyguardManager::class.java)::isKeyguardLocked,
+        uptime = SystemClock::elapsedRealtime,
+        clock = System::currentTimeMillis,
+        onStoppedChanged = ::showNotification,
+    )
+
+    /** Always visible while JARVIS is on, so it can be stopped from anywhere. */
+    fun showNotification() {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Stop button", NotificationManager.IMPORTANCE_LOW),
+        )
+        val openSafety = PendingIntent.getActivity(
+            context, 0, SafetyActivity.intent(context), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(openSafety)
+        if (store.stopped) {
+            notification.setContentTitle("JARVIS is stopped")
+                .setContentText("Tap to turn it back on")
+        } else {
+            val stop = PendingIntent.getBroadcast(
+                context, 0, Intent(context, StopReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
+            )
+            notification.setContentTitle("JARVIS is on")
+                .setOngoing(true)
+                .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+        }
+        notifications.notify(NOTIFICATION_ID, notification.build())
+    }
+
+    companion object {
+        private const val CHANNEL = "safety"
+        private const val NOTIFICATION_ID = 1
+
+        @Volatile private var instance: Safety? = null
+
+        fun get(context: Context): Safety = instance ?: synchronized(this) {
+            instance ?: Safety(context.applicationContext).also { instance = it }
+        }
+    }
+}
+
+/** The Stop button in the notification. */
+class StopReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Safety.get(context).engine.stop()
+}
+
+private class PreferencesStore(context: Context) : SafetyStore {
+    private val saved = context.getSharedPreferences("jarvis_safety", Context.MODE_PRIVATE)
+
+    override var stopped: Boolean
+        get() = saved.getBoolean("stopped", false)
+        set(value) = save { putBoolean("stopped", value) }
+    override var dryRun: Boolean
+        get() = saved.getBoolean("dry_run", false)
+        set(value) = save { putBoolean("dry_run", value) }
+    override var allowedApps: Set<String>
+        get() = saved.getStringSet("allowed_apps", null)?.toSet().orEmpty()
+        set(value) = save { putStringSet("allowed_apps", value) }
+    override var limitHistory: String
+        get() = saved.getString("limit_history", null).orEmpty()
+        set(value) = save { putString("limit_history", value) }
+
+    /** Waits for the disk, so a crash cannot undo a safety setting. */
+    private fun save(change: android.content.SharedPreferences.Editor.() -> Unit) {
+        saved.edit().apply(change).commit()
+    }
+}

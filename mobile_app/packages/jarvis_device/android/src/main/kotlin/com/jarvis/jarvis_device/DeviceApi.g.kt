@@ -192,88 +192,45 @@ class FlutterError (
   val details: Any? = null
 ) : RuntimeException()
 
-enum class VolumeStream(val raw: Int) {
-  MEDIA(0),
-  RING(1),
-  ALARM(2),
-  CALL(3);
+enum class PolicyStatus(val raw: Int) {
+  DONE(0),
+  DRY_RUN(1),
+  REFUSED(2),
+  FAILED(3);
 
   companion object {
     private val pigeonValues = values()
 
-    fun ofRaw(raw: Int): VolumeStream? {
-      return pigeonValues.getOrNull(raw)
-    }
-  }
-}
-
-enum class SettingsPanel(val raw: Int) {
-  WIFI(0),
-  BLUETOOTH(1),
-  INTERNET(2),
-  NFC(3),
-  VOLUME(4),
-  DISPLAY(5),
-  BATTERY(6),
-  LOCATION(7),
-  APPS(8);
-
-  companion object {
-    private val pigeonValues = values()
-
-    fun ofRaw(raw: Int): SettingsPanel? {
-      return pigeonValues.getOrNull(raw)
-    }
-  }
-}
-
-enum class MediaAction(val raw: Int) {
-  PLAY(0),
-  PAUSE(1),
-  TOGGLE(2),
-  NEXT(3),
-  PREVIOUS(4),
-  STOP(5);
-
-  companion object {
-    private val pigeonValues = values()
-
-    fun ofRaw(raw: Int): MediaAction? {
+    fun ofRaw(raw: Int): PolicyStatus? {
       return pigeonValues.getOrNull(raw)
     }
   }
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
-data class DeviceStatus (
-  /** Null when the phone does not report a level. */
-  val batteryPercent: Long? = null,
-  val charging: Boolean,
-  val hasFlashlight: Boolean,
-  val flashlightOn: Boolean,
-  val model: String,
-  val androidVersion: String
+data class PolicyResult (
+  val status: PolicyStatus,
+  val code: String? = null,
+  /** Written to be spoken. Null when [dataJson] says it all. */
+  val message: String? = null,
+  val dataJson: String
 )
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): DeviceStatus {
-      val batteryPercent = pigeonVar_list[0] as Long?
-      val charging = pigeonVar_list[1] as Boolean
-      val hasFlashlight = pigeonVar_list[2] as Boolean
-      val flashlightOn = pigeonVar_list[3] as Boolean
-      val model = pigeonVar_list[4] as String
-      val androidVersion = pigeonVar_list[5] as String
-      return DeviceStatus(batteryPercent, charging, hasFlashlight, flashlightOn, model, androidVersion)
+    fun fromList(pigeonVar_list: List<Any?>): PolicyResult {
+      val status = pigeonVar_list[0] as PolicyStatus
+      val code = pigeonVar_list[1] as String?
+      val message = pigeonVar_list[2] as String?
+      val dataJson = pigeonVar_list[3] as String
+      return PolicyResult(status, code, message, dataJson)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      batteryPercent,
-      charging,
-      hasFlashlight,
-      flashlightOn,
-      model,
-      androidVersion,
+      status,
+      code,
+      message,
+      dataJson,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -283,63 +240,20 @@ data class DeviceStatus (
     if (this === other) {
       return true
     }
-    val other = other as DeviceStatus
-    return DeviceApiPigeonUtils.deepEquals(this.batteryPercent, other.batteryPercent) && DeviceApiPigeonUtils.deepEquals(this.charging, other.charging) && DeviceApiPigeonUtils.deepEquals(this.hasFlashlight, other.hasFlashlight) && DeviceApiPigeonUtils.deepEquals(this.flashlightOn, other.flashlightOn) && DeviceApiPigeonUtils.deepEquals(this.model, other.model) && DeviceApiPigeonUtils.deepEquals(this.androidVersion, other.androidVersion)
+    val other = other as PolicyResult
+    return DeviceApiPigeonUtils.deepEquals(this.status, other.status) && DeviceApiPigeonUtils.deepEquals(this.code, other.code) && DeviceApiPigeonUtils.deepEquals(this.message, other.message) && DeviceApiPigeonUtils.deepEquals(this.dataJson, other.dataJson)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.batteryPercent)
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.charging)
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.hasFlashlight)
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.flashlightOn)
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.model)
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.androidVersion)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.status)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.code)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.message)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.dataJson)
     return result
   }
   override fun toString(): String {
-    return "DeviceStatus(batteryPercent=$batteryPercent, charging=$charging, hasFlashlight=$hasFlashlight, flashlightOn=$flashlightOn, model=$model, androidVersion=$androidVersion)"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class InstalledApp (
-  val label: String,
-  val packageName: String
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): InstalledApp {
-      val label = pigeonVar_list[0] as String
-      val packageName = pigeonVar_list[1] as String
-      return InstalledApp(label, packageName)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      label,
-      packageName,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as InstalledApp
-    return DeviceApiPigeonUtils.deepEquals(this.label, other.label) && DeviceApiPigeonUtils.deepEquals(this.packageName, other.packageName)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.label)
-    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.packageName)
-    return result
-  }
-  override fun toString(): String {
-    return "InstalledApp(label=$label, packageName=$packageName)"
+    return "PolicyResult(status=$status, code=$code, message=$message, dataJson=$dataJson)"
   }
 }
 private open class DeviceApiPigeonCodec : StandardMessageCodec() {
@@ -347,27 +261,12 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
     return when (type) {
       129.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          VolumeStream.ofRaw(it.toInt())
+          PolicyStatus.ofRaw(it.toInt())
         }
       }
       130.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
-          SettingsPanel.ofRaw(it.toInt())
-        }
-      }
-      131.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
-          MediaAction.ofRaw(it.toInt())
-        }
-      }
-      132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeviceStatus.fromList(it)
-        }
-      }
-      133.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          InstalledApp.fromList(it)
+          PolicyResult.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -375,24 +274,12 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
   }
   override fun writeValue(stream: ByteArrayOutputStream, value: Any?)   {
     when (value) {
-      is VolumeStream -> {
+      is PolicyStatus -> {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is SettingsPanel -> {
+      is PolicyResult -> {
         stream.write(130)
-        writeValue(stream, value.raw.toLong())
-      }
-      is MediaAction -> {
-        stream.write(131)
-        writeValue(stream, value.raw.toLong())
-      }
-      is DeviceStatus -> {
-        stream.write(132)
-        writeValue(stream, value.toList())
-      }
-      is InstalledApp -> {
-        stream.write(133)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -400,26 +287,23 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
   }
 }
 
+
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface JarvisDeviceApi {
-  fun setFlashlight(on: Boolean)
-  fun getDeviceStatus(): DeviceStatus
-  /** Volumes and brightness are percentages. Setters return the new value. */
-  fun getVolume(stream: VolumeStream): Long
-  fun setVolume(stream: VolumeStream, percent: Long): Long
-  fun getBrightness(): Long
-  fun setBrightness(percent: Long): Long
+  /**
+   * Starts a command typed or tapped in the app and returns its session. Null
+   * when JARVIS is stopped, including when [words] are what stopped it.
+   */
+  fun beginCommand(words: String): String?
+  /** Proposes one tool call. The policy engine decides whether it runs. */
+  fun submit(session: String, tool: String, argumentsJson: String, callback: (Result<PolicyResult>) -> Unit)
+  fun stopEverything()
+  /** Opens the native screen with the kill switch, dry run, apps and log. */
+  fun openSafety()
   fun canSetBrightness(): Boolean
   fun openBrightnessPermission()
-  fun setDoNotDisturb(on: Boolean)
-  fun mediaControl(action: MediaAction)
-  fun getInstalledApps(): List<InstalledApp>
-  fun openApp(packageName: String)
-  fun openSettingsPanel(panel: SettingsPanel)
-  fun openUrl(url: String)
-  /** [days] uses 1 for Monday to 7 for Sunday; empty means once. */
-  fun setAlarm(hour: Long, minute: Long, label: String?, days: List<Long>)
-  fun setTimer(seconds: Long, label: String?)
+  /** Shows the notification with the Stop button, once notifications are allowed. */
+  fun showStopButton()
 
   companion object {
     /** The codec used by JarvisDeviceApi. */
@@ -431,13 +315,50 @@ interface JarvisDeviceApi {
     fun setUp(binaryMessenger: BinaryMessenger, api: JarvisDeviceApi?, messageChannelSuffix: String = "") {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setFlashlight$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.beginCommand$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val onArg = args[0] as Boolean
+            val wordsArg = args[0] as String
             val wrapped: List<Any?> = try {
-              api.setFlashlight(onArg)
+              listOf(api.beginCommand(wordsArg))
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.submit$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            val toolArg = args[1] as String
+            val argumentsJsonArg = args[2] as String
+            api.submit(sessionArg, toolArg, argumentsJsonArg) { result: Result<PolicyResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(DeviceApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(DeviceApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.stopEverything$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.stopEverything()
               listOf(null)
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
@@ -449,78 +370,12 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getDeviceStatus$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openSafety$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
-              listOf(api.getDeviceStatus())
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getVolume$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val streamArg = args[0] as VolumeStream
-            val wrapped: List<Any?> = try {
-              listOf(api.getVolume(streamArg))
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setVolume$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val streamArg = args[0] as VolumeStream
-            val percentArg = args[1] as Long
-            val wrapped: List<Any?> = try {
-              listOf(api.setVolume(streamArg, percentArg))
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getBrightness$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.getBrightness())
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setBrightness$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val percentArg = args[0] as Long
-            val wrapped: List<Any?> = try {
-              listOf(api.setBrightness(percentArg))
+              api.openSafety()
+              listOf(null)
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
             }
@@ -562,140 +417,11 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setDoNotDisturb$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val onArg = args[0] as Boolean
-            val wrapped: List<Any?> = try {
-              api.setDoNotDisturb(onArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.mediaControl$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val actionArg = args[0] as MediaAction
-            val wrapped: List<Any?> = try {
-              api.mediaControl(actionArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getInstalledApps$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.showStopButton$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
-              listOf(api.getInstalledApps())
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openApp$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val packageNameArg = args[0] as String
-            val wrapped: List<Any?> = try {
-              api.openApp(packageNameArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openSettingsPanel$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val panelArg = args[0] as SettingsPanel
-            val wrapped: List<Any?> = try {
-              api.openSettingsPanel(panelArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openUrl$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val urlArg = args[0] as String
-            val wrapped: List<Any?> = try {
-              api.openUrl(urlArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setAlarm$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val hourArg = args[0] as Long
-            val minuteArg = args[1] as Long
-            val labelArg = args[2] as String?
-            val daysArg = args[3] as List<Long>
-            val wrapped: List<Any?> = try {
-              api.setAlarm(hourArg, minuteArg, labelArg, daysArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DeviceApiPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setTimer$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val secondsArg = args[0] as Long
-            val labelArg = args[1] as String?
-            val wrapped: List<Any?> = try {
-              api.setTimer(secondsArg, labelArg)
+              api.showStopButton()
               listOf(null)
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)

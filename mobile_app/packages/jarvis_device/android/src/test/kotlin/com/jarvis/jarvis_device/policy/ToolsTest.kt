@@ -1,0 +1,121 @@
+package com.jarvis.jarvis_device.policy
+
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ToolsTest {
+    // Tests run in this package's android folder.
+    private val repository = File("../../../..")
+    private fun shared(name: String) = JSONObject(File(repository, "shared/$name").readText())
+
+    private val catalog = shared("tools.json").getJSONArray("tools").let { list ->
+        (0 until list.length()).map { list.getJSONObject(it) }.associateBy { it.getString("name") }
+    }
+    private val phrases = shared("grammar_cases.json").getJSONArray("android").let { list ->
+        (0 until list.length()).map { list.getJSONArray(it) }.filter { !it.isNull(1) }
+    }
+
+    @Test fun `every offline phrase makes a valid action in the catalog's tier`() {
+        for (case in phrases) {
+            val action = Tools.parse(case.getString(1), case.getJSONObject(2).toString())
+            assertEquals(case.getString(0), case.getString(1), action.tool)
+            val tier = catalog.getValue(action.tool).getInt("tier")
+            assertEquals(action.tool, tier, action.tier.number)
+        }
+        // So every tool that exists has had its tier compared.
+        assertEquals(Tools.names, phrases.map { it.getString(1) }.toSet())
+    }
+
+    @Test fun `the engine knows exactly the finished phone tools`() {
+        val finished = catalog.values.filter {
+            "\"android\"" in it.getJSONArray("platforms").toString() && it.getString("milestone") in "ab"
+        }
+        assertEquals(finished.map { it.getString("name") }.toSet(), Tools.names)
+    }
+
+    @Test fun `bad arguments are refused`() {
+        for ((tool, arguments) in listOf(
+            "set_flashlight" to "{}", "set_flashlight" to """{"on":"yes"}""",
+            "set_flashlight" to """{"on":null}""", "set_flashlight" to """{"on":true,"extra":1}""",
+            "set_flashlight" to "[]", "set_flashlight" to "not json",
+            "set_volume" to """{"stream":"media"}""",
+            "set_volume" to """{"stream":"media","level":1,"change":1}""",
+            "set_volume" to """{"stream":"media","level":101}""",
+            "set_volume" to """{"stream":"media","level":50.5}""",
+            "set_volume" to """{"stream":"MEDIA","level":50}""",
+            "set_alarm" to """{"hour":24,"minute":0}""",
+            "set_alarm" to """{"hour":7,"minute":0,"days":["someday"]}""",
+            "set_timer" to """{"seconds":0}""", "set_timer" to """{"seconds":99999999999}""",
+            "set_reminder" to """{"text":"x","at":"2026-13-01T10:00"}""",
+            "open_app" to """{"name":"  "}""", "open_settings_panel" to """{"panel":"apps"}""",
+            "web_search" to """{"query":"${"a".repeat(501)}"}""",
+        )) {
+            val error = assertThrows("$tool $arguments", ToolError::class.java) {
+                Tools.parse(tool, arguments)
+            }
+            assertEquals("$tool $arguments", "invalid_arguments", error.code)
+        }
+    }
+
+    @Test fun `actions reach the phone with the right values`() {
+        val phone = FakePhone()
+        val runner = ActionRunner(phone) { Bench.NOW }
+        fun run(tool: String, arguments: String) = runner.run(Tools.parse(tool, arguments))
+
+        phone.screenLevel = 95
+        assertEquals(100, run("set_brightness", """{"change":20}""")["level"])
+        assertEquals(35, run("set_volume", """{"stream":"media","change":-15}""")["level"])
+        run("web_search", """{"query":"salt & pepper"}""")
+        run("navigate_to", """{"destination":"India Gate","mode":"transit"}""")
+        run("set_alarm", """{"hour":6,"minute":0,"days":["mon","sun"]}""")
+        assertEquals(
+            listOf(
+                "brightness 100", "volume MEDIA 35",
+                "browser https://www.google.com/search?q=salt+%26+pepper",
+                "maps https://www.google.com/maps/dir/?api=1&destination=India+Gate" +
+                    "&travelmode=transit&dir_action=navigate",
+                "alarm 6:0 [MON, SUN]",
+            ),
+            phone.calls,
+        )
+        val past = assertThrows(ToolError::class.java) {
+            run("set_reminder", """{"text":"x","at":"2026-12-22T10:00"}""")
+        }
+        assertEquals("in_the_past", past.code)
+    }
+
+    @Test fun `the app asks for no forbidden permission`() {
+        val forbidden = listOf(
+            "INSTALL_PACKAGES", "DELETE_PACKAGES", "BIND_DEVICE_ADMIN", "WRITE_SECURE_SETTINGS",
+            "WRITE_CONTACTS", "READ_SMS", "RECEIVE_SMS", "MANAGE_EXTERNAL_STORAGE", "MANAGE_ACCOUNTS",
+            "WRITE_CALL_LOG", "READ_CALL_LOG", "QUERY_ALL_PACKAGES", "RECEIVE_SENSITIVE_NOTIFICATIONS",
+        )
+        for (path in listOf("src/main", "../../../android/app/src/main")) {
+            val manifest = File(path, "AndroidManifest.xml").readText()
+            for (name in forbidden) assertFalse("$name in $path", name in manifest)
+        }
+    }
+
+    /** Catches a shortcut around the engine being added later. */
+    @Test fun `only the engine can reach the phone`() {
+        val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
+        fun usedIn(text: String) = sources.filter { text in it.readText() }.map { it.name }.toSet()
+
+        assertEquals(setOf("AndroidPhone.kt", "Safety.kt"), usedIn("AndroidPhone("))
+        assertEquals(setOf("ActionRunner.kt", "Safety.kt"), usedIn("ActionRunner("))
+        assertEquals(setOf("PolicyEngine.kt"), usedIn("runner.run("))
+        assertEquals(setOf("PolicyEngine.kt", "ConfirmActivity.kt"), usedIn("answer("))
+        assertEquals(setOf("SafetyActivity.kt"), usedIn("engine.resume("))
+        assertEquals(setOf("SafetyActivity.kt"), usedIn("dryRun = false"))
+        assertEquals(setOf("SafetyActivity.kt"), usedIn("allowedApps +="))
+        val bridge = File("../pigeon/device_api.dart").readText().substringAfter("@HostApi")
+        for (word in listOf("confirm", "resume", "practise", "allow")) {
+            assertTrue(word, word !in bridge.lines().filter { "(" in it }.joinToString())
+        }
+    }
+}

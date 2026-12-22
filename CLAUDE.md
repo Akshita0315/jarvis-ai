@@ -10,7 +10,7 @@ JARVIS is a personal voice assistant for Windows. It has four parts:
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) and (b): app shell, permissions, offline typed commands |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) and (b), plus the native policy engine: app shell, permissions, offline typed commands |
 | Shared tool catalog and phrases | `shared/` | Used by the phone app and Windows client; backend to follow |
 
 The backend and voice client are separate processes that talk over HTTP. The Android app does not talk to either yet; the design is in `docs/architecture.md`.
@@ -133,21 +133,22 @@ Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_P
 
 ## Android app (`mobile_app/`)
 
-Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` before changing the design, and update it when the design changes. (a) and (b) are written; neither has been run on a phone yet.
+Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. (a), (b) and the policy engine are written.
 
-- `lib/tools/tool_executor.dart`: **the only way a tool may run.** It validates arguments against the catalog and enforces confirmation. Do not call the plugin directly from UI, router or network code.
-- `lib/tools/device_tools.dart`: maps catalog tool names to plugin calls.
+**The guardrails are a hard requirement.** Everything JARVIS does to the phone goes through the native policy engine; Flutter, the backend and the language model can only propose. Never add a Pigeon method that changes the phone, confirms an action, turns JARVIS back on or loosens a rule. Never add an action from the Tier 3 list in `docs/guardrails.md`.
+
+- `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords, and `AppGate.kt` says which apps may open.
+- `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone, and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
+- `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path (d).
-- `lib/router/fast_path.dart`: match, run through `ToolExecutor`, and word the reply. `lib/command_box.dart` types commands until the microphone arrives in (c).
-- `lib/tools/reminders.dart`: reminders are notifications from JARVIS itself; alarms and timers go to the phone's clock app.
+- `lib/router/fast_path.dart`: match, propose, and word the reply. `lib/command_box.dart` types commands until the microphone arrives in (c); typed commands are limited to Tier 0 and 1.
 - `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.
-- `packages/jarvis_device/`: the native plugin. Keep Kotlin here, and only for what Dart packages cannot do.
 
-`shared/tools.json` is the single list of capabilities (schema, platforms, `confirm`, milestone). It lists every planned tool; a tool is only available once it has a handler. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
+`shared/tools.json` describes every planned capability (schema, platforms, milestone; `tier` for the phone, `confirm` for Windows). It does not permit anything: a phone tool exists once Kotlin has an `Action` for it, and a test keeps the tiers equal. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
 
 `shared/grammar.json` holds the offline phrases for the phone and Windows. The first matching rule wins, so **order matters**. There are two matchers, Dart and Python (which has only the slot types Windows needs). `shared/grammar_cases.json` is run by both test suites: add cases there whenever you change a phrase.
 
-To add a phone tool: add or check its catalog entry, add the native call to `pigeon/device_api.dart` if needed, implement it in Kotlin, then add a handler in `device_tools.dart`, a reply in `fast_path.dart`, phrases in `grammar.json`, and tests.
+To add a phone tool: check its catalog entry, add an `Action` with its tier, parse it in `Tools.kt`, run it in `ActionRunner.kt` through `PhoneControls`, then add a reply in `fast_path.dart`, phrases in `grammar.json`, and tests. Regenerating Pigeon is not needed.
 
 After editing the Pigeon file, regenerate (never edit `*.g.dart` or `*.g.kt`):
 
@@ -165,10 +166,10 @@ flutter build apk --debug
 
 `minSdk` is 31 (Android 12). `compileSdk` is 37 because `permission_handler` needs it; if Gradle reports `Failed to find target with hash string 'android-37.0'`, check that `platforms\android-37.0` in the SDK contains `android.jar` and reinstall that platform if not. Gradle's heap in `android/gradle.properties` is lowered from Flutter's 8 GB default because the development PC has under 8 GB of RAM.
 
-Inside the Claude desktop app's own shell, Gradle fails with `Unable to establish loopback connection` (Java cannot create a socket in the temp folder there; a normal terminal is fine). Set this for that shell first:
+Inside the Claude desktop app's own shell, Gradle fails with `Unable to establish loopback connection` (Java cannot create a socket in the temp folder there; a normal terminal is fine). Set this for that shell first; the inner quotes matter when the user folder has a space in its name:
 
 ```powershell
-$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$env:USERPROFILE\.gradle"
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir='$env:USERPROFILE\.gradle'"
 ```
 
 The earlier native scaffold is in git at commit `556a4e8`.
@@ -185,6 +186,13 @@ Automated tests:
 cd mobile_app
 flutter analyze
 flutter test
+```
+
+Policy engine tests (needs one earlier `flutter pub get`, and `JAVA_HOME` set to a JDK such as `C:\Program Files\Java\jdk-23`; does not build the app):
+
+```powershell
+cd mobile_app\android
+.\gradlew.bat :jarvis_device:testDebugUnitTest
 ```
 
 `tests/` holds Python tests (standard `unittest`; pytest is not installed). Device behaviour is checked by hand with `docs/device-checklist.md`. The root `test_*.py` files are manual scripts that act on import, so **do not run bare `pytest`** here: it would collect them.

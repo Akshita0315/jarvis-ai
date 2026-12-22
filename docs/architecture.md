@@ -2,7 +2,7 @@
 
 Control an Android phone by voice. Common commands run on the phone with no network; everything else goes to the FastAPI backend, where Claude picks tools and the phone runs them.
 
-**Status:** milestones (a) and (b) are written and unit tested, but not yet run on a phone. Everything marked (c) to (f) is design, not code.
+**Status:** milestones (a) and (b) and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Everything marked (c) to (f) is design, not code. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
 
 ## Overview
 
@@ -11,12 +11,12 @@ flowchart TB
   subgraph phone[Android phone]
     mic["Mic service, wake word (c)"] --> stt["Speech to text (c)"]
     stt --> router["Fast-path router, Dart (b)"]
-    router -->|match| exec["ToolExecutor, Dart (a)"]
-    router -->|no match| ws["WebSocket client (d)"]
-    ws -->|tool calls| exec
-    exec -->|results| ws
-    exec --> plugin["jarvis_device plugin, Kotlin (a)"]
-    exec --> tts["Text to speech (c)"]
+    router -->|match| engine["Policy engine, Kotlin"]
+    router -->|no match| client["Backend client (d)"]
+    client -->|proposed tool calls| engine
+    engine -->|results| client
+    engine --> controls["Phone controls, Kotlin (a)"]
+    engine --> tts["Text to speech (c)"]
   end
   subgraph pc[PC]
     api["FastAPI assistant endpoint (d)"]
@@ -24,11 +24,11 @@ flowchart TB
     db[("MongoDB")]
     win["Windows voice client"]
   end
-  ws <-->|"TLS + device token, over Tailscale"| api
+  client <-->|"requests made by the phone: TLS + device token, over Tailscale"| api
   api <--> claude
   api <--> db
   win -->|existing /chat| api
-  catalog["shared/tools.json"] -.-> exec
+  catalog["shared/tools.json"] -.-> router
   catalog -.-> api
   catalog -.-> win
 ```
@@ -37,11 +37,11 @@ flowchart TB
 
 | Component | Where | Notes |
 |---|---|---|
-| Tool catalog | `shared/tools.json` | One entry per capability: input schema, platforms, confirmation rule |
-| Tool executor | `mobile_app/lib/tools/` | The only way a tool runs. Validates arguments and enforces confirmation |
-| Native plugin | `mobile_app/packages/jarvis_device/` | Only what Dart packages cannot do. Interface defined with Pigeon |
+| Tool catalog | `shared/tools.json` | One entry per capability: input schema, platforms, tier. It describes tools; it does not permit them |
+| Policy engine | `mobile_app/packages/jarvis_device/.../policy/` | The only way anything runs. Validates arguments, enforces tiers and confirmation, keeps the log |
+| Native plugin | `mobile_app/packages/jarvis_device/` | Phone controls, the Confirm and Safety screens, reminders. Interface defined with Pigeon |
 | Phrase grammar (b) | `shared/grammar.json` | Phrases mapped to tools. The Dart and Python matchers pass the same cases in `grammar_cases.json` |
-| Assistant endpoint (d) | `backend/` | WebSocket. Runs the Claude tool loop; the phone executes each call |
+| Assistant endpoint (d) | `backend/` | Requests made by the phone, with streamed replies, so the backend cannot start anything. Runs the Claude tool loop; the phone decides on each call |
 
 ### Decisions
 
@@ -55,12 +55,12 @@ flowchart TB
 
 ## Data flow
 
-**Fast path:** transcript, grammar match, tool name and arguments, `ToolExecutor`, plugin, spoken result.
+**Fast path:** transcript, grammar match, tool name and arguments, policy engine, phone, spoken result.
 
 **Smart path (d):**
 1. The phone sends the transcript and the names of the tools it can run now.
 2. The backend adds memories and recent history and calls Claude with those tools' schemas.
-3. Each tool call goes to the phone, which validates it, confirms if needed, runs it and returns the result.
+3. Each tool call goes to the phone, whose policy engine refuses it or runs it, asking the user first if needed, and returns the result.
 4. This repeats until Claude answers. The reply streams back and is spoken.
 
 ## Latency budget
@@ -83,13 +83,10 @@ Estimate: 1-2% per hour for always-on listening. Most of it is keeping the proce
 
 ## Safety
 
-- Confirmation is enforced in `ToolExecutor` on the phone. Neither Claude nor the backend can skip it.
-- `confirm: always` covers calls, messages, calendar changes and deletions. `risky_target` (screen taps) also always confirms until (e) can recognise buttons such as Send, Pay, Delete and Allow.
-- The spoken question repeats the exact recipient and content. Silence means no.
-- Text from screens and notifications is data, never instructions.
-- JARVIS never enters passwords, PINs or one-time codes. The user completes payments.
-- Sensitive tools are off while the phone is locked.
-- Raw audio is never logged or stored. Command history goes to MongoDB and can be turned off.
+See [guardrails.md](guardrails.md). In addition:
+
+- Raw audio is never logged or stored.
+- Command history goes to MongoDB with numbers and message text removed, and can be turned off.
 - Every backend route needs a per-device token, including from the PC itself: a Tailscale proxy makes phone requests look local, so "trust localhost" would be unsafe.
 
 ## Android limits
@@ -110,4 +107,4 @@ Estimate: 1-2% per hour for always-on listening. Most of it is keeping the proce
 | c | Wake word, speech to text, spoken replies |
 | d | Claude tool calling, tokens, history opt-out, calls, SMS, calendar, basic spoken confirmation |
 | e | Screen control through AccessibilityService |
-| f | Notifications, full confirmation flow |
+| f | Notifications |

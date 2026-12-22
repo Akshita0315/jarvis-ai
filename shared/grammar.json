@@ -18,8 +18,7 @@
       "volume": ["volume", "sound"],
       "display": ["display", "screen"],
       "battery": ["battery", "power"],
-      "location": ["location", "gps"],
-      "apps": ["apps", "app", "application", "applications"]
+      "location": ["location", "gps"]
     },
     "mode": {
       "walking": ["walking", "on foot", "walk"],

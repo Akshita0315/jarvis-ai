@@ -1,0 +1,79 @@
+package com.jarvis.jarvis_device.policy
+
+/** Decides which apps JARVIS may open: only those the user has ticked. */
+internal class AppGate(
+    private val store: SafetyStore,
+    private val installed: () -> List<App>,
+    private val handlesPayments: () -> Set<String>,
+) {
+    /** Every app on the phone, and whether it can never be allowed. */
+    fun list(): List<Pair<App, Boolean>> {
+        val payments = handlesPayments()
+        return installed().sortedBy { it.label.lowercase() }.map { it to isProtected(it, payments) }
+    }
+
+    /** The app the user means, or an error saying why it stays closed. */
+    fun find(spoken: String): App {
+        val app = bestMatch(spoken, installed())
+            ?: throw ToolError("app_not_found", "I could not find an app called $spoken.")
+        // Checked again here in case the app changed after it was ticked.
+        if (isProtected(app, handlesPayments())) {
+            throw ToolError("protected_app", "${app.label} is protected, so I do not open it.")
+        }
+        if (app.packageName !in store.allowedApps) {
+            throw ToolError(
+                "app_not_allowed",
+                "${app.label} is not on your app list. You can add it in Safety.",
+            )
+        }
+        return app
+    }
+
+    companion object {
+        /**
+         * Money, passwords, codes and the parts of Android that change
+         * permissions or install apps.
+         */
+        private val PROTECTED = setOf(
+            "com.google.android.apps.nbu.paisa.user", "com.phonepe.app", "net.one97.paytm",
+            "in.org.npci.upiapp", "com.dreamplug.androidapp",
+            "com.google.android.apps.walletnfcrel", "com.google.android.apps.authenticator2",
+            "com.azure.authenticator", "com.authy.authy", "com.beemdevelopment.aegis",
+            "com.x8bit.bitwarden", "com.onepassword.android", "com.lastpass.lpandroid",
+            "com.dashlane", "com.kunzisoft.keepass.free", "proton.android.pass",
+            "com.android.settings", "com.android.vending", "com.android.systemui",
+            "com.android.packageinstaller", "com.google.android.packageinstaller",
+            "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+            "com.jarvis.jarvis_mobile",
+        )
+        private val PROTECTED_WORDS = listOf("bank", "upi", "authenticator", "password", "wallet")
+
+        // These also take payments. Their payment screens stay off limits.
+        private val CHAT_APPS = setOf("com.whatsapp", "com.whatsapp.w4b")
+
+        fun isProtected(app: App, handlesPayments: Set<String>): Boolean {
+            if (app.packageName in CHAT_APPS) return false
+            return app.packageName in PROTECTED || app.packageName in handlesPayments ||
+                PROTECTED_WORDS.any {
+                    app.label.contains(it, ignoreCase = true) || app.packageName.contains(it)
+                }
+        }
+
+        private fun plain(text: String) =
+            text.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), "")
+
+        fun bestMatch(spoken: String, apps: List<App>): App? {
+            val wanted = plain(spoken).ifEmpty { return null }
+            // Best kind of match first; the shortest label wins within a kind.
+            val kinds = listOf<(String) -> Boolean>(
+                { it == wanted },
+                { it.startsWith(wanted) },
+                { wanted.length >= 3 && it.contains(wanted) },
+                // "google maps" for an app labelled "Maps".
+                { it.length >= 4 && wanted.endsWith(it) },
+            )
+            val byLength = apps.sortedBy { it.label.length }
+            return kinds.firstNotNullOfOrNull { fits -> byLength.find { fits(plain(it.label)) } }
+        }
+    }
+}

@@ -44,7 +44,12 @@ android {
     defaultConfig {
         minSdk = 31
     }
+}
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    // Android's own copy is only a stub outside a phone.
+    testImplementation("org.json:json:20240303")
 }
 
 kotlin {

@@ -7,7 +7,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "a",
       "input_schema": {
@@ -30,7 +30,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 0,
       "offline": true,
       "milestone": "a",
       "input_schema": {
@@ -46,7 +46,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -87,7 +87,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -116,7 +116,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -135,11 +135,12 @@
     },
     {
       "name": "open_app",
-      "description": "Open an installed application by its spoken name.",
+      "description": "Open an installed application by its spoken name. On the phone, only apps the user has allowed.",
       "platforms": [
         "android",
         "windows"
       ],
+      "tier": 0,
       "confirm": "never",
       "offline": true,
       "milestone": "b",
@@ -164,7 +165,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -181,8 +182,7 @@
               "volume",
               "display",
               "battery",
-              "location",
-              "apps"
+              "location"
             ]
           }
         },
@@ -198,7 +198,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -229,7 +229,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -281,7 +281,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -310,7 +310,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "b",
       "input_schema": {
@@ -341,6 +341,7 @@
         "android",
         "windows"
       ],
+      "tier": 1,
       "confirm": "never",
       "offline": false,
       "milestone": "b",
@@ -366,6 +367,7 @@
         "android",
         "windows"
       ],
+      "tier": 2,
       "confirm": "never",
       "offline": false,
       "milestone": "b",
@@ -390,7 +392,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": false,
       "milestone": "b",
       "input_schema": {
@@ -574,7 +576,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 0,
       "offline": true,
       "milestone": "d",
       "input_schema": {
@@ -604,7 +606,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "always",
+      "tier": 2,
       "offline": true,
       "milestone": "d",
       "input_schema": {
@@ -644,7 +646,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 0,
       "offline": true,
       "milestone": "d",
       "input_schema": {
@@ -668,7 +670,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "always",
+      "tier": 2,
       "offline": true,
       "milestone": "d",
       "input_schema": {
@@ -696,7 +698,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "always",
+      "tier": 2,
       "offline": true,
       "milestone": "d",
       "input_schema": {
@@ -730,7 +732,7 @@
       "platforms": [
         "backend"
       ],
-      "confirm": "never",
+      "tier": 2,
       "offline": false,
       "milestone": "d",
       "input_schema": {
@@ -755,7 +757,7 @@
       "platforms": [
         "backend"
       ],
-      "confirm": "never",
+      "tier": 0,
       "offline": false,
       "milestone": "d",
       "input_schema": {
@@ -779,7 +781,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -795,7 +797,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "risky_target",
+      "tier": 2,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -823,7 +825,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 2,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -856,7 +858,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -890,7 +892,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -920,7 +922,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -936,7 +938,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "e",
       "input_schema": {
@@ -967,7 +969,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 0,
       "offline": true,
       "milestone": "f",
       "input_schema": {
@@ -988,7 +990,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "never",
+      "tier": 1,
       "offline": true,
       "milestone": "f",
       "input_schema": {
@@ -1012,7 +1014,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "always",
+      "tier": 2,
       "offline": true,
       "milestone": "f",
       "input_schema": {
@@ -1042,7 +1044,7 @@
       "platforms": [
         "android"
       ],
-      "confirm": "always",
+      "tier": 2,
       "offline": true,
       "milestone": "f",
       "input_schema": {

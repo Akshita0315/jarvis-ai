@@ -4,7 +4,7 @@ import 'command_matcher.dart';
 /// What to tell the user after a command.
 typedef Reply = ({String text, bool ok});
 
-/// Runs a command on the phone, with no network, when a phrase matches.
+/// Runs a typed command on the phone, with no network, when a phrase matches.
 class FastPath {
   FastPath(this._matcher, this._executor);
 
@@ -13,17 +13,18 @@ class FastPath {
 
   /// Null when the command needs the smart path.
   Future<Reply?> handle(String text) async {
+    // First, so that "Jarvis stop" works even though no phrase matches it.
+    final session = await _executor.begin(text);
+    if (session == null) {
+      return (text: 'JARVIS is stopped. Turn it on in Safety.', ok: false);
+    }
     final call = _matcher.match(text);
     if (call == null) return null;
 
-    return switch (await _executor.run(call.tool, call.args)) {
+    return switch (await _executor.run(session, call.tool, call.args)) {
       ToolSuccess(:final data) => (text: describe(call.tool, data), ok: true),
+      ToolDryRun(:final message) => (text: message, ok: true),
       ToolFailure(:final message) => (text: message, ok: false),
-      // No fast-path tool needs this yet; never run one without asking.
-      ToolNeedsConfirmation() => (
-        text: 'That needs your confirmation, which I cannot ask for yet.',
-        ok: false,
-      ),
     };
   }
 }
@@ -72,7 +73,6 @@ const _panels = {
   'display': 'display',
   'battery': 'battery',
   'location': 'location',
-  'apps': 'app',
 };
 
 const _dayNames = {
