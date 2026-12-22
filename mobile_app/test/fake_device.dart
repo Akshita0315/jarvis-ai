@@ -12,6 +12,8 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   Map<String, Object?> data = {};
   var stopped = false;
   var safetyOpened = false;
+  var listening = false;
+  String? microphoneProblem;
 
   /// Overrides [data] for a tool, given its arguments.
   Map<String, Object?> Function(String tool, Map<String, Object?> args)? answer;
@@ -45,5 +47,12 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   @override
   Future<void> openSafety() async => safetyOpened = true;
   @override
-  Future<void> showStopButton() async {}
+  Future<void> appOpened() async {}
+  @override
+  Future<bool> isListening() async => listening && !stopped;
+  @override
+  Future<String?> setListening(bool on) async {
+    if (microphoneProblem == null) listening = on;
+    return microphoneProblem;
+  }
 }

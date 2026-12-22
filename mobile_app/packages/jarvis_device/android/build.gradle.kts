@@ -43,13 +43,23 @@ android {
 
     defaultConfig {
         minSdk = 31
+        consumerProguardFiles("consumer-rules.pro")
     }
 }
 
 dependencies {
+    // Runs the wake word models.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Newer versions crash on Windows with the C++ library that JDKs still include.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.17.3")
     testImplementation("junit:junit:4.13.2")
     // Android's own copy is only a stub outside a phone.
     testImplementation("org.json:json:20240303")
+}
+
+// Its classes would hide those of the PC version, which the tests use instead.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
 kotlin {

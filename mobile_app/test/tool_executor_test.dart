@@ -4,6 +4,7 @@ import 'package:jarvis_mobile/router/command_matcher.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
+import 'package:jarvis_mobile/voice.dart';
 
 import 'fake_device.dart';
 
@@ -59,6 +60,19 @@ void main() {
     expect(await fastPath.handle("message mom I'm late"), isNull);
     expect(device.proposals, isEmpty);
   });
+
+  test(
+    'a spoken command stays in the session that native code began',
+    () async {
+      final spoken = SpokenCommands(fastPath);
+      device.data = {'on': true};
+      expect(await spoken.handle('heard', 'torch on'), 'Flashlight on.');
+      expect(device.proposals.single.$1, 'heard');
+      expect(await spoken.handle('heard', 'write a poem'), cannotDoOffline);
+      // Beginning a session here would turn it into a typed command.
+      expect(device.words, isEmpty);
+    },
+  );
 
   test('results become short spoken replies', () {
     for (final (tool, data, reply) in <(String, Map<String, Object?>, String)>[

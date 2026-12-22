@@ -1,0 +1,230 @@
+package com.jarvis.jarvis_device.voice
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Log
+
+/**
+ * Hears the wake word and then one sentence. Sound is only ever kept in memory
+ * and never leaves the phone: there is no online recognition to fall back to.
+ */
+internal class Microphone(
+    private val context: Context,
+    /** The wake word models do not work on this phone. */
+    private val onBroken: () -> Unit,
+) : Ears {
+    private val main = Handler(Looper.getMainLooper())
+    private val focus = AudioFocus(context, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+    private val wakeWord = lazy {
+        WakeWord { name -> context.assets.open("wakeword/$name").use { it.readBytes() } }
+    }
+    private var waiting: WakeWordThread? = null
+    private var sentence: Sentence? = null
+    private var language = 0
+
+    override fun waitForWakeWord(onHeard: () -> Unit) {
+        close()
+        waiting = WakeWordThread(onHeard).also { it.start() }
+    }
+
+    override fun listen(onHeard: (Heard) -> Unit) {
+        close()
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            return onHeard(Heard.Problem("This phone has no offline speech recognition."))
+        }
+        sentence = Sentence(onHeard).also { it.start() }
+    }
+
+    override fun close() {
+        waiting?.close()
+        waiting = null
+        sentence?.close()
+        sentence = null
+    }
+
+    /** For good. Waits for the thread, which may still be using the models. */
+    fun release() {
+        close()
+        Thread {
+            synchronized(wakeWord) { if (wakeWord.isInitialized()) wakeWord.value.close() }
+        }.start()
+    }
+
+    private inner class WakeWordThread(private val onHeard: () -> Unit) : Thread("wake word") {
+        @Volatile private var isOpen = true
+        private var recorder: AudioRecord? = null
+
+        /** Frees the microphone at once, so speech recognition can have it. */
+        fun close() {
+            isOpen = false
+            synchronized(this) { recorder?.let { runCatching { it.stop() } } }
+            interrupt()
+        }
+
+        override fun run() {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            synchronized(wakeWord) {
+                try {
+                    wakeWord.value
+                } catch (error: Throwable) {
+                    // Otherwise the app would crash again each time it is opened.
+                    Log.e("Jarvis", "Could not load the wake word models", error)
+                    main.post(onBroken)
+                    return
+                }
+                while (isOpen) {
+                    if (hearsWakeWord()) {
+                        main.post(onHeard)
+                        return
+                    }
+                    // Another app may have the microphone. Try again, but not constantly.
+                    try {
+                        if (isOpen) sleep(RETRY_MS)
+                    } catch (_: InterruptedException) {
+                        return
+                    }
+                }
+            }
+        }
+
+        /** False when it was closed or the microphone stopped working. */
+        @SuppressLint("MissingPermission") // The service does not start without it.
+        private fun hearsWakeWord(): Boolean {
+            val model = wakeWord.value
+            model.reset()
+            val recorder = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, WakeWord.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                WakeWord.FRAME * 2 * BUFFERED_FRAMES,
+            )
+            try {
+                synchronized(this) {
+                    if (!isOpen || recorder.state != AudioRecord.STATE_INITIALIZED) return false
+                    recorder.startRecording()
+                    this.recorder = recorder
+                }
+                val frame = ShortArray(WakeWord.FRAME)
+                while (isOpen && recorder.read(frame, 0, frame.size) == frame.size) {
+                    if (model.score(frame) >= WakeWord.THRESHOLD) return isOpen
+                }
+                return false
+            } catch (_: IllegalStateException) {
+                return false
+            } finally {
+                synchronized(this) { this.recorder = null }
+                recorder.release()
+            }
+        }
+    }
+
+    /** One use of Android's own recognizer, which stops by itself when it gets quiet. */
+    private inner class Sentence(private val onHeard: (Heard) -> Unit) : RecognitionListener {
+        private val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        private val giveUp = Runnable { finish(Heard.Nothing) }
+        private var isOpen = true
+
+        fun start() {
+            focus.take()
+            recognizer.setRecognitionListener(this)
+            recognizer.startListening(request())
+            main.postDelayed(giveUp, LONGEST_MS)
+        }
+
+        private fun request() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGES[language])
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+
+        fun close() {
+            if (!isOpen) return
+            isOpen = false
+            main.removeCallbacks(giveUp)
+            recognizer.destroy()
+            focus.giveBack()
+        }
+
+        private fun finish(heard: Heard) {
+            if (!isOpen) return
+            close()
+            onHeard(heard)
+        }
+
+        override fun onResults(results: Bundle) {
+            val words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()?.trim().orEmpty()
+            finish(if (words.isEmpty()) Heard.Nothing else Heard.Words(words))
+        }
+
+        override fun onError(error: Int) {
+            if (!isOpen) return
+            when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                    finish(Heard.Nothing)
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                    finish(Heard.Problem("Allow the microphone for JARVIS first."))
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> if (language < LANGUAGES.size - 1) {
+                    language++
+                    recognizer.startListening(request())
+                } else {
+                    finish(Heard.Problem("This phone cannot recognize English offline."))
+                }
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> finish(Heard.Problem(download()))
+                else -> finish(Heard.Problem("I could not listen just now."))
+            }
+        }
+
+        private fun download(): String {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                return "Download offline English in your phone's speech settings first."
+            }
+            // Its own recognizer, because this one is about to be closed.
+            val downloader = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            downloader.triggerModelDownload(request())
+            main.postDelayed(downloader::destroy, LONGEST_MS)
+            return "Your phone needs to download offline English first. Try again in a few minutes."
+        }
+
+        /** A short beep: now you can speak. */
+        override fun onReadyForSpeech(params: Bundle?) {
+            val tone = try {
+                ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
+            } catch (_: RuntimeException) {
+                return // Android has no free sound channel. The beep is not essential.
+            }
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, BEEP_MS)
+            main.postDelayed(tone::release, BEEP_MS * 2L)
+        }
+
+        override fun onBeginningOfSpeech() = Unit
+        override fun onRmsChanged(volume: Float) = Unit
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEndOfSpeech() = Unit
+        override fun onPartialResults(results: Bundle?) = Unit
+        override fun onEvent(type: Int, params: Bundle?) = Unit
+    }
+
+    private companion object {
+        /** Indian English first; other English only if the phone does not offer it. */
+        val LANGUAGES = listOf("en-IN", "en-US")
+        const val BUFFERED_FRAMES = 8
+        const val RETRY_MS = 5_000L
+        const val LONGEST_MS = 15_000L
+        const val BEEP_MS = 100
+    }
+}

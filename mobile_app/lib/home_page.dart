@@ -30,6 +30,7 @@ class _HomePageState extends State<HomePage> {
   List<bool>? _granted;
   String? _error;
   bool _stopped = false;
+  bool _listening = false;
 
   @override
   void initState() {
@@ -51,12 +52,13 @@ class _HomePageState extends State<HomePage> {
         ? null
         : await widget.executor.run(session, 'get_device_status', const {});
     final granted = [for (final item in widget.setup) await item.isGranted()];
-    // Notifications may only just have been allowed.
-    await widget.device.showStopButton();
+    await widget.device.appOpened();
+    final listening = await widget.device.isListening();
     if (!mounted) return;
     setState(() {
       _granted = granted;
       _stopped = session == null;
+      _listening = listening;
       _error = result is ToolFailure ? result.message : null;
       _status = result is ToolSuccess ? result.data : null;
     });
@@ -65,6 +67,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> _stop() async {
     await widget.device.stopEverything();
     await _refresh();
+  }
+
+  Future<void> _setListening(bool on) async {
+    final problem = await widget.device.setListening(on);
+    await _refresh();
+    if (mounted && problem != null) setState(() => _error = problem);
   }
 
   Future<void> _setFlashlight(bool on) async {
@@ -114,6 +122,13 @@ class _HomePageState extends State<HomePage> {
                       onPressed: _stop,
                       child: const Text('Stop'),
                     ),
+            ),
+            SwitchListTile(
+              secondary: Icon(_listening ? Icons.mic : Icons.mic_off),
+              title: const Text('Listen for "Hey JARVIS"'),
+              subtitle: const Text('Speech is understood on this phone'),
+              value: _listening,
+              onChanged: _stopped ? null : _setListening,
             ),
             CommandBox(fastPath: widget.fastPath, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),

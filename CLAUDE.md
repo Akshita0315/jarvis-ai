@@ -10,7 +10,7 @@ JARVIS is a personal voice assistant for Windows. It has four parts:
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) and (b), plus the native policy engine: app shell, permissions, offline typed commands |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (c), plus the native policy engine: offline commands, typed or after "Hey JARVIS" |
 | Shared tool catalog and phrases | `shared/` | Used by the phone app and Windows client; backend to follow |
 
 The backend and voice client are separate processes that talk over HTTP. The Android app does not talk to either yet; the design is in `docs/architecture.md`.
@@ -133,15 +133,16 @@ Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_P
 
 ## Android app (`mobile_app/`)
 
-Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. (a), (b) and the policy engine are written.
+Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. (a) to (c) and the policy engine are written. Voice is English only.
 
 **The guardrails are a hard requirement.** Everything JARVIS does to the phone goes through the native policy engine; Flutter, the backend and the language model can only propose. Never add a Pigeon method that changes the phone, confirms an action, turns JARVIS back on or loosens a rule. Never add an action from the Tier 3 list in `docs/guardrails.md`.
 
 - `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords, and `AppGate.kt` says which apps may open.
 - `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone, and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
+- `packages/jarvis_device/.../voice/`: `VoiceLoop.kt` decides whose turn it is to hear or speak and is tested on the PC. `WakeWord.kt` runs the openWakeWord models in `src/main/assets/wakeword/` (non-commercial licence, see `LICENSE.md` there). `ListeningService.kt` keeps it running, and `Microphone.kt` and `Voice.kt` are the Android parts. Never store, log or send sound or recognized words.
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path (d).
-- `lib/router/fast_path.dart`: match, propose, and word the reply. `lib/command_box.dart` types commands until the microphone arrives in (c); typed commands are limited to Tier 0 and 1.
+- `lib/router/fast_path.dart`: match, propose, and word the reply. `lib/command_box.dart` runs typed commands, limited to Tier 0 and 1. `lib/voice.dart` answers spoken ones; it runs in `voiceMain`, a second Flutter engine without a screen.
 - `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.
 
 `shared/tools.json` describes every planned capability (schema, platforms, milestone; `tier` for the phone, `confirm` for Windows). It does not permit anything: a phone tool exists once Kotlin has an `Action` for it, and a test keeps the tiers equal. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
@@ -188,7 +189,7 @@ flutter analyze
 flutter test
 ```
 
-Policy engine tests (needs one earlier `flutter pub get`, and `JAVA_HOME` set to a JDK such as `C:\Program Files\Java\jdk-23`; does not build the app):
+Native tests: the policy engine, the voice loop and the real wake word models on synthetic speech (needs one earlier `flutter pub get`, and `JAVA_HOME` set to a JDK such as `C:\Program Files\Java\jdk-23`; does not build the app):
 
 ```powershell
 cd mobile_app\android

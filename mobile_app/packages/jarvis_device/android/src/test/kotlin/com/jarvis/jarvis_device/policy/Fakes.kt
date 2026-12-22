@@ -78,6 +78,10 @@ internal class Bench(
     val replies = mutableListOf<Reply>()
     var dismissed = 0
     var locked = false
+    var mediaPlaying = false
+    var onAsk: (Confirmation) -> Unit = {}
+    var onDismiss = {}
+    var onStopped = {}
     var time = 1_000_000_000L
     var installed = listOf(
         App("WhatsApp", "com.whatsapp"), App("WhatsApp Business", "com.whatsapp.w4b"),
@@ -88,23 +92,26 @@ internal class Bench(
 
     val engine = PolicyEngine(
         store, log, AppGate(store, { installed }, { setOf("com.whatsapp", "com.example.shop") }),
-        this, ActionRunner(phone) { NOW }, { locked }, { time }, { time },
+        this, ActionRunner(phone) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
+        { onStopped() },
     )
 
     override fun ask(confirmation: Confirmation) {
         asked += confirmation
+        onAsk(confirmation)
     }
 
     override fun dismiss() {
         dismissed++
+        onDismiss()
     }
 
     /** Runs one tool as part of a command the user spoke or typed. */
     fun command(
         tool: String, arguments: String = "{}", words: String = "", origin: Origin = Origin.VOICE,
-        afterReading: Boolean = false,
+        afterReading: Boolean = false, mediaWasPlaying: Boolean = false,
     ): Reply? {
-        val id = engine.beginCommand(origin, words) ?: error("stopped")
+        val id = engine.beginCommand(origin, words, mediaWasPlaying) ?: error("stopped")
         if (afterReading) sessionOf(id).hasReadOutsideText = true
         return submit(id, tool, arguments)
     }

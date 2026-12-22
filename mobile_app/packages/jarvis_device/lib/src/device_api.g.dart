@@ -34,6 +34,16 @@ Object? _extractReplyValueOrThrow(
   return replyList.firstOrNull;
 }
 
+
+List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty = false}) {
+  if (empty) {
+    return <Object?>[];
+  }
+  if (error == null) {
+    return <Object?>[result];
+  }
+  return <Object?>[error.code, error.message, error.details];
+}
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) {
     return true;
@@ -324,9 +334,10 @@ class JarvisDeviceApi {
     ;
   }
 
-  /// Shows the notification with the Stop button, once notifications are allowed.
-  Future<void> showStopButton() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.showStopButton$pigeonVar_messageChannelSuffix';
+  /// Call whenever the app comes to the front: shows the notification with the
+  /// Stop button, and starts listening if the user wants that.
+  Future<void> appOpened() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.appOpened$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -340,5 +351,81 @@ class JarvisDeviceApi {
         isNullValid: true,
     )
     ;
+  }
+
+  /// Whether the user wants JARVIS to listen for "Hey JARVIS".
+  Future<bool> isListening() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.isListening$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Returns why it could not be turned on, or null.
+  Future<String?> setListening(bool on) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setListening$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
+}
+
+abstract class VoiceCommands {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  /// Handles one spoken command and returns the reply to speak. [session] was
+  /// started by native code, because the user said the wake word.
+  Future<String> handle(String session, String words);
+
+  static void setUp(VoiceCommands? api, {
+    BinaryMessenger? binaryMessenger, 
+    String messageChannelSuffix = '',
+  }) 
+{
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.jarvis_device.VoiceCommands.handle$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_session = args[0]! as String;
+          final String arg_words = args[1]! as String;
+          try {
+            final String output = await api.handle(arg_session, arg_words);
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
   }
 }

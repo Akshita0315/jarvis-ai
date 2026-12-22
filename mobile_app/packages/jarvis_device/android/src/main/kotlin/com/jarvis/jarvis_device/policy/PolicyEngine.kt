@@ -29,7 +29,8 @@ internal class Confirmation(
  *
  * There is deliberately no way for Flutter, the backend or a language model to
  * confirm an action, turn JARVIS back on or loosen a rule: [answer], [resume]
- * and [practise] are only for the native screens. Use from the main thread.
+ * and [practise] are only for the native screens, and [answerSpoken] only for
+ * the native microphone. Use from the main thread.
  */
 internal class PolicyEngine(
     private val store: SafetyStore,
@@ -41,6 +42,8 @@ internal class PolicyEngine(
     /** Milliseconds that never jump, for sessions and confirmations. */
     private val uptime: () -> Long,
     private val clock: () -> Long,
+    /** Whether the phone's speaker is playing something that could give commands. */
+    private val isMediaPlaying: () -> Boolean = { false },
     private val onStoppedChanged: () -> Unit = {},
 ) {
     private val limit = ConfirmedActionLimit(store, clock)
@@ -55,15 +58,23 @@ internal class PolicyEngine(
      * Starts a command and returns its session id. Null when JARVIS is
      * stopped, including when [words] are what stopped it.
      */
-    fun beginCommand(origin: Origin, words: String): String? {
-        if (STOP.matches(words)) stop()
+    fun beginCommand(
+        origin: Origin, words: String, mediaWasPlaying: Boolean = false,
+    ): String? {
+        // The microphone hears "Hey JARVIS" first, so "stop" alone is left over.
+        if (STOP.matches(words) || origin == Origin.VOICE && STOP.matches("jarvis $words")) stop()
         if (store.stopped) return null
         sessions.values.removeAll { it.expiresAt <= uptime() }
         val session = CommandSession(
-            UUID.randomUUID().toString(), origin, words, uptime() + SESSION_MS,
+            UUID.randomUUID().toString(), origin, words, uptime() + SESSION_MS, mediaWasPlaying,
         )
         sessions[session.id] = session
         return session.id
+    }
+
+    /** Nothing more may run for this command. */
+    fun endCommand(sessionId: String) {
+        sessions.remove(sessionId)
     }
 
     /** Checks a proposed tool call and runs it if every rule allows it. */
@@ -81,6 +92,7 @@ internal class PolicyEngine(
                     "sensitive", "That looks like it contains a code or password, so I will not use it.",
                 )
             }
+            if (!session.allows(action)) throw ToolError("media_playing", MEDIA_PLAYING)
             if (action is OpenApp) action = action.copy(app = apps.find(action.name))
             consider(action, session, reply)
         } catch (error: Exception) {
@@ -117,6 +129,9 @@ internal class PolicyEngine(
         }
     }
 
+    /** Whether a question is waiting for the user. */
+    val isAsking get() = pending != null
+
     fun pending(id: String): Confirmation? = pending?.takeIf { it.id == id }
 
     /** The user has now been shown the whole question, so the time starts. */
@@ -129,6 +144,7 @@ internal class PolicyEngine(
         val question = pending(id) ?: return
         val expiresAt = question.expiresAt
         pending = null
+        confirmer.dismiss()
         val problem = when {
             !yes -> ToolError("cancelled", "Okay, cancelled.")
             store.stopped -> ToolError("stopped", STOPPED)
@@ -139,6 +155,22 @@ internal class PolicyEngine(
         }
         if (problem != null) return refuse(question, problem)
         run(question.action, question.session, true, question.reply)
+    }
+
+    /**
+     * What the microphone heard after the question. True once it is settled;
+     * unclear words change nothing. While the speaker is playing something, a
+     * yes only counts on screen, because it may not be the user's voice.
+     */
+    fun answerSpoken(id: String, words: String): Boolean {
+        val question = pending(id) ?: return true
+        when {
+            STOP.matches(words) -> stop()
+            SpokenAnswer.isNo(words) -> answer(id, false)
+            SpokenAnswer.isYes(words, question.action) && !isMediaPlaying() -> answer(id, true)
+            else -> return false
+        }
+        return true
     }
 
     /** No answer in time counts as a no. */
@@ -241,6 +273,8 @@ internal class PolicyEngine(
     companion object {
         const val CONFIRM_MS = 15_000L
         const val SESSION_MS = 60_000L
+        private const val MEDIA_PLAYING =
+            "Something is playing, so I only take media, volume and stop commands. Pause it first."
         const val STOPPED = "JARVIS is stopped. You can turn it back on in Safety."
 
         private val STOP = Regex(

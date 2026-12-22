@@ -40,5 +40,7 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
     override fun openSafety() = context.startActivity(SafetyActivity.intent(context))
     override fun canSetBrightness() = safety.brightness.isAllowed
     override fun openBrightnessPermission() = safety.brightness.openPermission()
-    override fun showStopButton() = safety.showNotification()
+    override fun appOpened() = safety.appOpened()
+    override fun isListening() = safety.isListening
+    override fun setListening(on: Boolean) = safety.setListening(on)
 }

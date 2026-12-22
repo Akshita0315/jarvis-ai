@@ -19,6 +19,17 @@ void main() {
   testWidgets('shows status, switches the torch and asks for permission', (
     tester,
   ) async {
+    // Tall enough to show the whole page at once.
+    tester.view.physicalSize = const Size(1200, 4000);
+    addTearDown(tester.view.resetPhysicalSize);
+    final torchSwitch = find.descendant(
+      of: find.widgetWithText(SwitchListTile, 'Flashlight'),
+      matching: find.byType(Switch),
+    );
+    final listenSwitch = find.widgetWithText(
+      SwitchListTile,
+      'Listen for "Hey JARVIS"',
+    );
     var torch = false;
     var microphone = false;
     final device = FakeDevice()
@@ -54,30 +65,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Battery 80%'), findsOneWidget);
 
-    await tester.tap(find.byType(Switch));
+    device.microphoneProblem = 'Allow the microphone first.';
+    await tester.tap(listenSwitch);
+    await tester.pumpAndSettle();
+    expect(find.text('Allow the microphone first.'), findsOneWidget);
+    expect(device.listening, isFalse);
+
+    device.microphoneProblem = null;
+    await tester.tap(listenSwitch);
+    await tester.pumpAndSettle();
+    expect(device.listening, isTrue);
+    expect(tester.widget<SwitchListTile>(listenSwitch).value, isTrue);
+
+    await tester.tap(torchSwitch);
     await tester.pumpAndSettle();
     expect(torch, isTrue);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<Switch>(torchSwitch).value, isTrue);
 
     await tester.enterText(find.byType(TextField), 'torch off');
     await tester.tap(find.byTooltip('Run'));
     await tester.pumpAndSettle();
     expect(torch, isFalse);
     expect(find.text('Flashlight off.'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(tester.widget<Switch>(torchSwitch).value, isFalse);
 
     await tester.enterText(find.byType(TextField), 'write a poem');
     await tester.tap(find.byTooltip('Run'));
     await tester.pumpAndSettle();
     expect(find.text('I cannot do that offline yet.'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Allow'));
     await tester.tap(find.text('Allow'));
     await tester.pumpAndSettle();
     expect(find.text('Allow'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('Allowed')), findsOneWidget);
 
-    await tester.ensureVisible(find.text('JARVIS is on'));
     await tester.tap(find.text('JARVIS is on'));
     expect(device.safetyOpened, isTrue);
 
@@ -86,6 +107,8 @@ void main() {
     expect(device.stopped, isTrue);
     expect(find.text('JARVIS is stopped'), findsOneWidget);
     expect(find.text('Stop'), findsNothing);
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    expect(tester.widget<Switch>(torchSwitch).onChanged, isNull);
+    expect(tester.widget<SwitchListTile>(listenSwitch).onChanged, isNull);
+    expect(tester.widget<SwitchListTile>(listenSwitch).value, isFalse);
   });
 }

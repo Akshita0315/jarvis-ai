@@ -51,6 +51,21 @@ abstract class JarvisDeviceApi {
   bool canSetBrightness();
   void openBrightnessPermission();
 
-  /// Shows the notification with the Stop button, once notifications are allowed.
-  void showStopButton();
+  /// Call whenever the app comes to the front: shows the notification with the
+  /// Stop button, and starts listening if the user wants that.
+  void appOpened();
+
+  /// Whether the user wants JARVIS to listen for "Hey JARVIS".
+  bool isListening();
+
+  /// Returns why it could not be turned on, or null.
+  String? setListening(bool on);
+}
+
+@FlutterApi()
+abstract class VoiceCommands {
+  /// Handles one spoken command and returns the reply to speak. [session] was
+  /// started by native code, because the user said the wake word.
+  @asyncCallback
+  String handle(String session, String words);
 }

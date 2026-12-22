@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Hearing "Hey JARVIS" while other apps are open. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <queries>
         <!-- Lets JARVIS see which apps can be opened by name. -->
         <intent>
@@ -19,6 +23,13 @@
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="upi"/>
+        </intent>
+        <!-- Speech recognition and spoken replies are other apps' services. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
     <application>
@@ -37,6 +48,10 @@
             android:label="JARVIS safety"
             android:launchMode="singleTop"
             android:theme="@style/JarvisSafety"/>
+        <service
+            android:name=".voice.ListeningService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"/>
         <receiver android:name=".StopReceiver" android:exported="false"/>
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>

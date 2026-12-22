@@ -1,5 +1,6 @@
 package com.jarvis.jarvis_device
 
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,18 @@ import com.jarvis.jarvis_device.policy.Day
 import com.jarvis.jarvis_device.policy.Panel
 import com.jarvis.jarvis_device.policy.ToolError
 import java.util.Calendar
+
+/** Android silently drops screens opened from the background without this permission. */
+internal fun Context.requireCanShow() {
+    val process = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(process)
+    val isInFront = process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    if (!isInFront && !Settings.canDrawOverlays(this)) {
+        throw ToolError(
+            "needs_permission", "Allow JARVIS to display over other apps first, in JARVIS setup.",
+        )
+    }
+}
 
 /** Everything that works by opening another app or a settings screen. */
 internal class Launcher(private val context: Context) {
@@ -41,6 +54,7 @@ internal class Launcher(private val context: Context) {
     )
 
     fun openInMaps(url: String) = try {
+        context.requireCanShow()
         context.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(GOOGLE_MAPS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -87,6 +101,7 @@ internal class Launcher(private val context: Context) {
     }
 
     private fun start(intent: Intent) {
+        context.requireCanShow()
         try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {

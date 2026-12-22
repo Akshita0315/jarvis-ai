@@ -8,14 +8,16 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
+import android.widget.TextView
 import com.jarvis.jarvis_device.policy.Confirmation
 import com.jarvis.jarvis_device.policy.Confirmer
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import java.lang.ref.WeakReference
 
-/** Asks on screen. Spoken confirmation arrives with the microphone. */
+/** Asks on screen, and aloud while the microphone is on. */
 internal class ScreenConfirmer(private val context: Context) : Confirmer {
     override fun ask(confirmation: Confirmation) {
+        context.requireCanShow()
         context.startActivity(
             Intent(context, ConfirmActivity::class.java)
                 .putExtra(ConfirmActivity.EXTRA_ID, confirmation.id)
@@ -23,12 +25,18 @@ internal class ScreenConfirmer(private val context: Context) : Confirmer {
         )
         // In case the screen never appears or the phone is not unlocked.
         Handler(Looper.getMainLooper()).postDelayed(
-            { Safety.get(context).engine.expire(confirmation.id) }, UNLOCK_MS,
+            {
+                if (ConfirmActivity.shownId != confirmation.id) {
+                    Safety.get(context).engine.expire(confirmation.id)
+                }
+            },
+            UNLOCK_MS,
         )
     }
 
     override fun dismiss() {
         ConfirmActivity.current.get()?.finish()
+        Safety.get(context).voice?.questionClosed()
     }
 
     private companion object {
@@ -75,24 +83,39 @@ class ConfirmActivity : Activity() {
 
     private fun showQuestion(question: Confirmation) {
         if (engine.pending(question.id) == null) return finish()
-        engine.shown(question.id)
+        shownId = question.id
+        // The 15 seconds start once it has been read out, but touch works at once.
+        val voice = Safety.get(this).voice
+        if (voice == null) engine.shown(question.id)
         showPage {
             text("Confirm", 28f)
             text(question.action.description, 20f)
             val remaining = text("")
-            button("Confirm") { answer(true) }
+            button("Confirm") {
+                engine.shown(question.id)
+                answer(true)
+            }
             button("Cancel") { answer(false) }
-            timer = object : CountDownTimer(PolicyEngine.CONFIRM_MS, 500) {
-                override fun onTick(left: Long) {
-                    remaining.text = "Cancels in ${(left + 999) / 1000} seconds"
-                }
-
-                override fun onFinish() {
-                    engine.expire(question.id)
-                    finish()
-                }
-            }.start()
+            if (voice == null) countDown(question, remaining)
+            else voice.ask(question) {
+                engine.shown(question.id)
+                countDown(question, remaining)
+            }
         }
+    }
+
+    private fun countDown(question: Confirmation, remaining: TextView) {
+        if (engine.pending(question.id) == null) return
+        timer = object : CountDownTimer(PolicyEngine.CONFIRM_MS, 500) {
+            override fun onTick(left: Long) {
+                remaining.text = "Cancels in ${(left + 999) / 1000} seconds"
+            }
+
+            override fun onFinish() {
+                engine.expire(question.id)
+                finish()
+            }
+        }.start()
     }
 
     private fun answer(yes: Boolean) {
@@ -103,7 +126,7 @@ class ConfirmActivity : Activity() {
     /** Leaving the question unanswered means no. */
     override fun onStop() {
         super.onStop()
-        if (timer != null) answer(false)
+        if (shownId == id) answer(false)
     }
 
     override fun onDestroy() {
@@ -115,5 +138,8 @@ class ConfirmActivity : Activity() {
     companion object {
         const val EXTRA_ID = "id"
         internal var current = WeakReference<ConfirmActivity>(null)
+
+        /** The question the user can see, or saw last. */
+        internal var shownId = ""
     }
 }

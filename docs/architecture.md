@@ -2,7 +2,7 @@
 
 Control an Android phone by voice. Common commands run on the phone with no network; everything else goes to the FastAPI backend, where Claude picks tools and the phone runs them.
 
-**Status:** milestones (a) and (b) and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Everything marked (c) to (f) is design, not code. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
+**Status:** milestones (a) to (c) and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Everything marked (d) to (f) is design, not code. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
 
 ## Overview
 
@@ -45,13 +45,24 @@ flowchart TB
 
 ### Decisions
 
-- **Wake word: openWakeWord.** Picovoice ended Porcupine's free tier on 30 June 2026 and has no personal plan. The "hey jarvis" model is the one the Windows client uses. It is licensed CC BY-NC-SA 4.0, so non-commercial use only.
-- **Speech to text: Android's on-device recognizer first**, sherpa-onnx as the alternative behind the same interface. The on-device recognizer needs Android 12, hence `minSdk` 31. It may not report confidence, so an empty or unmatched result can also trigger the cloud fallback, which the user can turn off.
+- **Wake word: openWakeWord.** Picovoice ended Porcupine's free tier on 30 June 2026 and has no personal plan. The "hey jarvis" model is the one the Windows client uses. It is licensed CC BY-NC-SA 4.0, so non-commercial use only. `WakeWord.kt` runs the same ONNX models with ONNX Runtime, and a test compares its scores with the Python version's.
+- **Speech to text: Android's on-device recognizer**, in Indian English, then US English if the phone lacks it. English only, by the user's choice (December 2026). It needs Android 12, hence `minSdk` 31. There is no cloud fallback yet; if one is added it must be off until the user turns it on. sherpa-onnx is the alternative behind the same interface (`Ears`).
 - **Smart path: the backend holds the conversation, the phone holds the power.** Claude only proposes tool calls. The model is Claude Opus 5.6 at low effort; it requires 30-day data retention at Anthropic.
 - **The existing `/chat` route stays on NVIDIA.** History and memory code is shared, not copied.
-- **Dart keeps running in the background (c)** through a Flutter engine owned by the microphone service, so routing logic is not written twice.
+- **Dart keeps running in the background** through a Flutter engine owned by the microphone service (`voiceMain` in `lib/main.dart`), so routing logic is not written twice. Hearing, speaking and confirming are native, because Dart is not trusted with them.
+- **JARVIS takes turns:** the microphone is closed while it speaks, and every command needs the wake word. So it cannot hear itself, but it also cannot be interrupted by voice while speaking.
 
 - **The fast path only acts when it is sure.** Two requests in one sentence, an unclear time or an out-of-range number do not match, and go to the smart path instead. A bare "7" means the next 7 o'clock; the reply always says which time was set.
+
+## Voice flow
+
+`ListeningService` (foreground service, microphone type) owns one `VoiceLoop`, which moves between these steps:
+
+1. **Wait** for "Hey JARVIS" with `WakeWord`. Sound stays in memory.
+2. **Listen** for one sentence. The microphone is handed to Android's recognizer; a beep says when to speak.
+3. **Run**: start a voice session, let Dart match the words, and wait for the reply.
+4. **Ask**, only for Tier 2: read the action out, then listen for "yes, <action>".
+5. **Speak** the reply, then go back to waiting.
 
 ## Data flow
 
@@ -79,7 +90,7 @@ From the end of speech, a fast-path command should feel like about one second. E
 
 ## Battery
 
-Estimate: 1-2% per hour for always-on listening. Most of it is keeping the processor awake, not the model: openWakeWord's authors report 15-20 models in real time on one Raspberry Pi 3 core. Milestone (c) replaces this with an 8-hour test on the real phone.
+Estimate: 1-2% per hour for always-on listening. Most of it is keeping the processor awake, not the model: openWakeWord's authors report 15-20 models in real time on one Raspberry Pi 3 core. To be replaced by an 8-hour test on the real phone (see the device checklist).
 
 ## Safety
 
@@ -91,7 +102,7 @@ See [guardrails.md](guardrails.md). In addition:
 
 ## Android limits
 
-- **After a reboot** Android 14+ will not let an app start microphone listening from the background. The user taps a notification once.
+- **After a reboot** Android 14+ will not let an app start microphone listening from the background. The user taps a notification once. The same goes for a crash.
 - **Accessibility:** Google Play restricts AccessibilityService use, and Android 17's Advanced Protection mode blocks it for apps that are not accessibility tools. This app is for personal sideloading.
 - **Wi-Fi and Bluetooth** cannot be switched directly by apps, so JARVIS opens the panel.
 - **Do Not Disturb:** on Android 15+ an app can only switch its own Do Not Disturb rule, so "off" does not end a mode the user turned on themselves.

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'router/fast_path.dart';
 
-/// Types a command until the microphone arrives in milestone (c).
+/// Types a command. Unlike spoken ones, these can never reach Tier 2.
 class CommandBox extends StatefulWidget {
   const CommandBox({super.key, required this.fastPath, required this.onDone});
 
@@ -34,7 +34,7 @@ class _CommandBoxState extends State<CommandBox> {
     if (!mounted) return;
     if (reply?.ok ?? false) _input.clear();
     setState(() {
-      _reply = reply?.text ?? 'I cannot do that offline yet.';
+      _reply = reply?.text ?? cannotDoOffline;
       _milliseconds = elapsed;
     });
     widget.onDone();

@@ -12,9 +12,14 @@ internal class CommandSession(
     val origin: Origin,
     private val words: String,
     val expiresAt: Long,
+    /** Something was playing on the speaker, so it may be what gave the command. */
+    private val mediaWasPlaying: Boolean = false,
 ) {
     /** Set once this command has read text from outside, which may be hostile. */
     var hasReadOutsideText = false
+
+    fun allows(action: Action) =
+        !mediaWasPlaying || action is MediaControl || action is SetVolume
 
     fun tierOf(action: Action): Tier = when {
         action.leavesPhone && hasReadOutsideText -> Tier.CONFIRM

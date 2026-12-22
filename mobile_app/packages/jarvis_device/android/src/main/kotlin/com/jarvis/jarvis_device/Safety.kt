@@ -1,5 +1,6 @@
 package com.jarvis.jarvis_device
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,15 +9,20 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import com.jarvis.jarvis_device.policy.SafetyStore
+import com.jarvis.jarvis_device.voice.ListeningService
+import com.jarvis.jarvis_device.voice.VoiceLoop
+import com.jarvis.jarvis_device.voice.isPlayingAloud
 
 /** The one policy engine of this app, and what belongs to it. */
 internal class Safety private constructor(private val context: Context) {
-    val store: SafetyStore = PreferencesStore(context)
+    private val preferences = PreferencesStore(context)
+    val store: SafetyStore = preferences
     val log = DatabaseLog(context)
     val brightness = Brightness(context)
     private val launcher = Launcher(context)
@@ -29,18 +35,57 @@ internal class Safety private constructor(private val context: Context) {
         isLocked = context.getSystemService(KeyguardManager::class.java)::isKeyguardLocked,
         uptime = SystemClock::elapsedRealtime,
         clock = System::currentTimeMillis,
-        onStoppedChanged = ::showNotification,
+        isMediaPlaying = { isPlayingAloud(context) },
+        onStoppedChanged = ::stoppedChanged,
     )
 
+    /** Set while the microphone is on. */
+    var voice: VoiceLoop? = null
+
+    private fun stoppedChanged() {
+        if (store.stopped) {
+            voice?.stop()
+            ListeningService.stop(context)
+        }
+        appOpened()
+    }
+
+    /** Starts what Android only allows while JARVIS is on screen. */
+    fun appOpened() {
+        if (preferences.wantsListening && !store.stopped && voice == null && mayListen()) {
+            ListeningService.start(context)
+        }
+        showNotification()
+    }
+
+    /** Returns why it could not be turned on, or null. */
+    fun setListening(on: Boolean): String? {
+        if (on && store.stopped) return PolicyEngine.STOPPED
+        if (on && !mayListen()) return "Allow the microphone first."
+        preferences.wantsListening = on
+        if (on) appOpened() else ListeningService.stop(context)
+        return null
+    }
+
+    val isListening get() = preferences.wantsListening && !store.stopped && mayListen()
+
+    private fun mayListen() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+
+    fun showNotification() = context.getSystemService(NotificationManager::class.java)
+        .notify(NOTIFICATION_ID, notification())
+
     /** Always visible while JARVIS is on, so it can be stopped from anywhere. */
-    fun showNotification() {
-        val notifications = context.getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(
+    fun notification(): Notification {
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Stop button", NotificationManager.IMPORTANCE_LOW),
         )
         val openSafety = PendingIntent.getActivity(
             context, 0, SafetyActivity.intent(context), PendingIntent.FLAG_IMMUTABLE,
         )
+        val openApp = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+            PendingIntent.getActivity(context, 1, it, PendingIntent.FLAG_IMMUTABLE)
+        }
         val notification = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(openSafety)
@@ -51,16 +96,23 @@ internal class Safety private constructor(private val context: Context) {
             val stop = PendingIntent.getBroadcast(
                 context, 0, Intent(context, StopReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
             )
-            notification.setContentTitle("JARVIS is on")
-                .setOngoing(true)
+            if (voice != null) {
+                notification.setContentTitle("Listening for \"Hey JARVIS\"")
+            } else {
+                notification.setContentTitle("JARVIS is on")
+                if (isListening) {
+                    notification.setContentText("Tap to start listening").setContentIntent(openApp)
+                }
+            }
+            notification.setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())
         }
-        notifications.notify(NOTIFICATION_ID, notification.build())
+        return notification.build()
     }
 
     companion object {
         private const val CHANNEL = "safety"
-        private const val NOTIFICATION_ID = 1
+        const val NOTIFICATION_ID = 1
 
         @Volatile private var instance: Safety? = null
 
@@ -90,6 +142,11 @@ private class PreferencesStore(context: Context) : SafetyStore {
     override var limitHistory: String
         get() = saved.getString("limit_history", null).orEmpty()
         set(value) = save { putString("limit_history", value) }
+
+    /** Whether the user wants "Hey JARVIS" to work. It is not a safety rule. */
+    var wantsListening: Boolean
+        get() = saved.getBoolean("listening", false)
+        set(value) = save { putBoolean("listening", value) }
 
     /** Waits for the disk, so a crash cannot undo a safety setting. */
     private fun save(change: android.content.SharedPreferences.Editor.() -> Unit) {

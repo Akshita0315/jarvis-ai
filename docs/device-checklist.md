@@ -31,6 +31,25 @@ Type each command in the Command box. Note the time shown under each reply; the 
 - [ ] `write a poem`: says it cannot do that offline yet.
 - [ ] Airplane mode: everything except search, maps and websites still works.
 
+## Voice
+
+Turn on **Listen for "Hey JARVIS"** in the app.
+
+- [ ] The notification changes to "Listening". If JARVIS says English must be downloaded, wait and try again.
+- [ ] "Hey JARVIS", beep, "turn on the torch". Note how long it takes from the end of the sentence: about one second is the goal.
+- [ ] The same with another app open, with the screen off, and with the phone locked. Try an alarm while it is locked.
+- [ ] Say "Hey JARVIS" 20 times at normal distance and 10 times from across the room. Count the misses.
+- [ ] Talk or watch TV near it for an hour. Count false alarms.
+- [ ] "Hey JARVIS, open WhatsApp" from another app. If nothing opens, check "Display over other apps".
+- [ ] "Hey JARVIS" and then nothing: it goes back to waiting quietly.
+- [ ] Play music on the speaker: "pause" works and pauses it, "turn on the torch" is refused.
+- [ ] In Safety, practise a confirmation. Say "yes": nothing happens. Say "yes, send": confirmed. Repeat with "no", with a tap, and while saying nothing for 15 seconds.
+- [ ] "Hey JARVIS", "stop": the notification says stopped and Android's microphone sign disappears.
+- [ ] Make a call, then hang up: listening works again within a few seconds.
+- [ ] Restart the phone: a notification asks you to tap it. After the tap it listens again.
+- [ ] Turn aeroplane mode on: everything above still works.
+- [ ] Battery: charge fully, listen for 8 hours with the screen mostly off, and compare with a day without listening.
+
 ## Guardrails
 
 Open **Safety** by tapping the "JARVIS is on" row.

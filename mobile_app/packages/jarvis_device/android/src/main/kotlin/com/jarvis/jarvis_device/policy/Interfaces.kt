@@ -38,6 +38,8 @@ internal interface ActivityLog {
 /** Asks the user, outside Flutter's reach. */
 internal interface Confirmer {
     fun ask(confirmation: Confirmation)
+
+    /** The question is over: answered, expired or cancelled. */
     fun dismiss()
 }
 

@@ -2,7 +2,7 @@
 
 What JARVIS may do on the phone is decided by a **policy engine in Kotlin**, never by the language model, the backend or Flutter. They can propose actions; only the engine can run them. Any failed check, error or unknown value means no.
 
-**Status:** the engine and everything marked "now" below is written and unit tested. The rest arrives with the milestone shown. A Tier 2 tool is added only together with its guardrails and tests.
+**Status:** the engine and everything marked "now" below, including voice (c), is written and unit tested. The rest arrives with the milestone shown. A Tier 2 tool is added only together with its guardrails and tests.
 
 ## How an action runs
 
@@ -43,16 +43,18 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 
 | Rule | Now | Later |
 |---|---|---|
-| Confirmation | Native screen; 15 seconds from when it is shown; one action, one use | (c) spoken "yes, send" after a spoken readback |
+| Confirmation | Native screen, also read aloud while listening is on. Tap Confirm, or say "yes" plus the action ("yes, send"); a plain "yes" is not enough. 15 seconds from the end of the question; one action, one use | |
 | Locked phone | Tier 2 needs Android's own unlock first | |
 | Limits | 3 confirmed actions a minute. 3 failures in 5 minutes lock Tier 2 for 10 minutes, across restarts | |
-| Kill switch | Notification button, app button, typed "Jarvis stop". Turning it back on needs fingerprint or PIN | (c) spoken |
+| Kill switch | Notification button, app button, typed "Jarvis stop", or "Hey JARVIS, stop". It also turns the microphone off. Turning it back on needs fingerprint or PIN | "Jarvis stop" without "Hey" needs a wake word model of its own |
 | Codes and passwords | An action containing one is refused | (e), (f) hidden from screen and notification text before anything else sees it |
 | Protected apps | Never opened: payment, bank, wallet, password and authenticator apps, any app that opens UPI links (except WhatsApp), Settings, Play Store | (e), (f) never read or tapped |
 | Activity log | Every action, tier, confirmation and result. On the phone only, not backed up, never the user's own words | |
 | Dry run | Runs every check and says what would happen | |
 | Crash | Open questions are dropped. An interrupted action is marked "unknown" and never repeated | |
-| Speaker check, music on the speaker | | (c) optional voice match; only media, volume and stop while music plays |
+| Whose voice | Every command needs the wake word, and the microphone is off while JARVIS speaks | Optional voice matching. Until then, **anyone near the phone can give commands**, including a spoken yes while it is unlocked |
+| Sound from the phone | While media, a game or a call plays aloud, only media, volume and stop commands work, and a yes must be tapped. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
+| Raw audio | Kept in memory only; speech is recognized on the phone | Any cloud option must start switched off |
 | Backend | | (d) the phone makes every request; rotating token; the backend cannot push |
 
 ## Limits of this design

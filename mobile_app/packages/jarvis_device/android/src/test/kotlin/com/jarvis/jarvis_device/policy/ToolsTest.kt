@@ -110,6 +110,8 @@ class ToolsTest {
         assertEquals(setOf("ActionRunner.kt", "Safety.kt"), usedIn("ActionRunner("))
         assertEquals(setOf("PolicyEngine.kt"), usedIn("runner.run("))
         assertEquals(setOf("PolicyEngine.kt", "ConfirmActivity.kt"), usedIn("answer("))
+        assertEquals(setOf("PolicyEngine.kt", "VoiceLoop.kt"), usedIn("answerSpoken("))
+        assertEquals(setOf("PolicyEngine.kt", "VoiceLoop.kt"), usedIn("Origin.VOICE"))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("engine.resume("))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("dryRun = false"))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("allowedApps +="))

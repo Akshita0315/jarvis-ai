@@ -1,6 +1,7 @@
 package com.jarvis.jarvis_device.policy
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -167,6 +168,91 @@ class PolicyEngineTest {
         assertEquals(emptyList<String>(), phone.calls)
     }
 
+    // Speaking
+
+    @Test fun `only a clear spoken yes confirms`() {
+        for (words in listOf("Yes, open.", "yes open it", "yeah open please")) {
+            val bench = Bench()
+            assertTrue(words, bench.engine.answerSpoken(bench.question().id, words))
+            assertEquals(words, 1, bench.phone.calls.size)
+        }
+        for (words in listOf(
+            "yes", "open", "yes, send", "okay", "he said yes open it", "yes open the other one", "",
+        )) {
+            val bench = Bench()
+            assertFalse(words, bench.engine.answerSpoken(bench.question().id, words))
+            assertEquals(words, emptyList<String>(), bench.phone.calls)
+        }
+    }
+
+    @Test fun `a spoken no cancels, and jarvis stop stops everything`() {
+        for (words in listOf("no", "No, don’t open it", "yes open no wait", "cancel", "stop")) {
+            val bench = Bench()
+            assertTrue(words, bench.engine.answerSpoken(bench.question().id, words))
+            assertEquals(words, "cancelled", bench.replies.single().code)
+            assertFalse(words, bench.store.stopped)
+        }
+        bench.engine.answerSpoken(bench.question().id, "Jarvis, stop!")
+        assertTrue(bench.store.stopped)
+        assertEquals(emptyList<String>(), phone.calls)
+    }
+
+    @Test fun `a spoken yes follows the same rules as a tap`() {
+        val late = bench.question()
+        bench.time += PolicyEngine.CONFIRM_MS
+        bench.engine.answerSpoken(late.id, "yes open")
+        assertEquals("expired", bench.replies.last().code)
+
+        bench.command("open_url", """{"url":"https://example.com"}""")
+        bench.engine.answerSpoken(bench.asked.last().id, "yes open")
+        assertEquals("not_shown", bench.replies.last().code)
+
+        bench.locked = true
+        bench.engine.answerSpoken(bench.question().id, "yes open")
+        assertEquals("locked", bench.replies.last().code)
+        assertEquals(emptyList<String>(), phone.calls)
+    }
+
+    @Test fun `no part of the question itself sounds like a yes`() {
+        for (action in listOf(OpenUrl("https://yes.example/open", "yes.example"), PracticeConfirmation)) {
+            val words = "${action.description}. ${SpokenAnswer.prompt(action)}".split(" ")
+            for (start in words.indices) {
+                val echo = words.drop(start).joinToString(" ")
+                assertFalse(echo, SpokenAnswer.isYes(echo, action) && !SpokenAnswer.isNo(echo))
+            }
+        }
+    }
+
+    @Test fun `a playing video cannot say yes, but the user can still tap`() {
+        val question = bench.question()
+        bench.mediaPlaying = true
+        assertFalse(bench.engine.answerSpoken(question.id, "yes open"))
+        assertEquals(emptyList<String>(), phone.calls)
+        bench.engine.answer(question.id, true)
+        assertEquals(1, phone.calls.size)
+    }
+
+    @Test fun `while something is playing only media and volume commands work`() {
+        fun run(tool: String, arguments: String) =
+            bench.command(tool, arguments, mediaWasPlaying = true)
+        assertEquals(Status.DONE, run("media_control", """{"action":"pause"}""")?.status)
+        assertEquals(Status.DONE, run("set_volume", """{"stream":"media","level":10}""")?.status)
+        for ((tool, arguments) in listOf(
+            "set_flashlight" to """{"on":true}""", "open_app" to """{"name":"whatsapp"}""",
+            "web_search" to """{"query":"x"}""", "open_url" to """{"url":"https://example.com"}""",
+        )) {
+            assertEquals(tool, "media_playing", run(tool, arguments)?.code)
+        }
+        assertEquals(2, phone.calls.size)
+        assertNull(bench.engine.beginCommand(Origin.VOICE, "stop", true))
+    }
+
+    @Test fun `nothing runs after a command has ended`() {
+        val session = bench.engine.beginCommand(Origin.VOICE, "")!!
+        bench.engine.endCommand(session)
+        assertEquals("no_session", bench.submit(session, "set_flashlight", """{"on":true}""")?.code)
+    }
+
     // Limits
 
     @Test fun `only three confirmed actions a minute`() {
@@ -237,9 +323,12 @@ class PolicyEngineTest {
         for (words in listOf("Jarvis stop", "hey jarvis, stop!", "Stop Jarvis", "stop everything")) {
             assertNull(words, Bench().engine.beginCommand(Origin.VOICE, words))
         }
-        for (words in listOf("stop the music", "jarvis stop the music", "stop")) {
+        for (words in listOf("stop the music", "jarvis stop the music", "stop it")) {
             assertNotNull(words, Bench().engine.beginCommand(Origin.VOICE, words))
         }
+        // The wake word is already gone from spoken commands: "Hey JARVIS, stop."
+        assertNull(Bench().engine.beginCommand(Origin.VOICE, "Stop."))
+        assertNotNull(Bench().engine.beginCommand(Origin.APP, "stop"))
     }
 
     @Test fun `dry run asks and explains but does nothing`() {

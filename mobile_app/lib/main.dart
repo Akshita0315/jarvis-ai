@@ -7,6 +7,7 @@ import 'router/fast_path.dart';
 import 'setup_item.dart';
 import 'tools/tool_catalog.dart';
 import 'tools/tool_executor.dart';
+import 'voice.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +22,15 @@ Future<void> main() async {
       setup: setupItems(device),
     ),
   );
+}
+
+/// Started by the native listening service, without a screen.
+@pragma('vm:entry-point')
+Future<void> voiceMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final matcher = await CommandMatcher.load(await ToolCatalog.load());
+  final executor = ToolExecutor(JarvisDeviceApi());
+  VoiceCommands.setUp(SpokenCommands(FastPath(matcher, executor)));
 }
 
 class JarvisApp extends StatelessWidget {

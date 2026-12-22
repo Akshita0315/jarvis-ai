@@ -1,23 +1,31 @@
 import '../tools/tool_executor.dart';
 import 'command_matcher.dart';
 
+/// Said when no phrase matches, until the smart path arrives in milestone (d).
+const cannotDoOffline = 'I cannot do that offline yet.';
+
 /// What to tell the user after a command.
 typedef Reply = ({String text, bool ok});
 
-/// Runs a typed command on the phone, with no network, when a phrase matches.
+/// Runs a command on the phone, with no network, when a phrase matches.
 class FastPath {
   FastPath(this._matcher, this._executor);
 
   final CommandMatcher _matcher;
   final ToolExecutor _executor;
 
-  /// Null when the command needs the smart path.
+  /// Runs a typed command. Null when it needs the smart path.
   Future<Reply?> handle(String text) async {
     // First, so that "Jarvis stop" works even though no phrase matches it.
     final session = await _executor.begin(text);
     if (session == null) {
       return (text: 'JARVIS is stopped. Turn it on in Safety.', ok: false);
     }
+    return run(session, text);
+  }
+
+  /// Runs a command whose session has already started.
+  Future<Reply?> run(String session, String text) async {
     final call = _matcher.match(text);
     if (call == null) return null;
 

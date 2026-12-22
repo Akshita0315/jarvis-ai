@@ -82,7 +82,11 @@ class ReminderReceiver : BroadcastReceiver() {
         val reminders = Reminders(context)
         when (intent.action) {
             null -> reminders.show(intent.getIntExtra(Reminders.EXTRA_ID, 0))
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> reminders.restore()
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                reminders.restore()
+                // Listening cannot start from here, so this says how to start it.
+                Safety.get(context).showNotification()
+            }
         }
     }
 }

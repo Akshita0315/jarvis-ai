@@ -36,6 +36,9 @@ internal sealed interface Action {
     /** Exactly what will happen, for the confirmation and for dry runs. */
     val description: String
 
+    /** What the user says after "yes" to confirm it. */
+    val verb: String get() = "confirm"
+
     /** For the activity log, which must never hold the user's own words. */
     val summary: String
 
@@ -155,6 +158,7 @@ internal data class OpenUrl(val url: String, val host: String) : Action {
     override val tool = "open_url"
     override val tier = Tier.CONFIRM
     override val description = "Open $url in your browser"
+    override val verb = "open"
     override val summary = host
     override val texts = listOf(url)
     override val leavesPhone = true
@@ -165,6 +169,7 @@ internal data object PracticeConfirmation : Action {
     override val tool = "practice_confirmation"
     override val tier = Tier.CONFIRM
     override val description = "Practice only: nothing will be sent or changed"
+    override val verb = "send"
     override val summary = ""
 }
 
