@@ -4,15 +4,16 @@ Guidance for Claude Code (and people) working in this repository.
 
 ## What this is
 
-JARVIS is a personal voice assistant for Windows. It has three parts:
+JARVIS is a personal voice assistant for Windows. It has four parts:
 
 | Part | Location | State |
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Mobile app (Flutter) | `mobile_app/` (not created yet) | Not started |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestone (a): app shell, flashlight, battery, permissions |
+| Shared tool catalog | `shared/` | Used by the phone app; backend and Windows client to follow |
 
-The backend and voice client are separate processes that talk over HTTP. There is no mobile app yet.
+The backend and voice client are separate processes that talk over HTTP. The Android app does not talk to either yet; the design is in `docs/architecture.md`.
 
 ```
 mic -> "Hey JARVIS" (openWakeWord, offline)
@@ -129,17 +130,58 @@ Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_P
 
 **Safety rules to preserve:** create, write and delete are limited to `~/Documents/JARVIS Files`, accept plain filenames only, never overwrite on create, and set `PENDING_ACTION` to wait for confirmation. New destructive commands should follow the same pattern.
 
-## Mobile app
+## Android app (`mobile_app/`)
 
-The mobile app will be written in **Flutter** (the user's decision). No Flutter project exists yet. The Flutter SDK is in `~/flutter`.
+Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` before changing the design, and update it when the design changes. Only (a) is built.
 
-The earlier native Android scaffold was removed. It is still in git at commit `556a4e8` if needed for reference; its `DeviceController` covered flashlight, battery level, media volume and launching apps, none of it wired to the UI.
+- `lib/tools/tool_executor.dart`: **the only way a tool may run.** It validates arguments against the catalog and enforces confirmation. Do not call the plugin directly from UI, router or network code.
+- `lib/tools/device_tools.dart`: maps catalog tool names to plugin calls.
+- `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.
+- `packages/jarvis_device/`: the native plugin. Keep Kotlin here, and only for what Dart packages cannot do.
 
-A phone cannot reach the backend at its default `127.0.0.1` binding, and the API has no authentication (see Known issues).
+`shared/tools.json` is the single list of capabilities (schema, platforms, `confirm`, milestone). It lists every planned tool; a tool is only available once it has a handler. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
+
+To add a phone tool: add or check its catalog entry, add the native call to `pigeon/device_api.dart` if needed, implement it in Kotlin, then add a handler in `device_tools.dart` and a test.
+
+After editing the Pigeon file, regenerate (never edit `*.g.dart` or `*.g.kt`):
+
+```powershell
+cd mobile_app\packages\jarvis_device
+dart run pigeon --input pigeon/device_api.dart
+```
+
+Run on a phone with USB debugging, or build an APK, from `mobile_app`:
+
+```powershell
+flutter run
+flutter build apk --debug
+```
+
+`minSdk` is 31 (Android 12). `compileSdk` is 37 because `permission_handler` needs it; if Gradle reports `Failed to find target with hash string 'android-37.0'`, check that `platforms\android-37.0` in the SDK contains `android.jar` and reinstall that platform if not. Gradle's heap in `android/gradle.properties` is lowered from Flutter's 8 GB default because the development PC has under 8 GB of RAM.
+
+Inside the Claude desktop app's own shell, Gradle fails with `Unable to establish loopback connection` (Java cannot create a socket in the temp folder there; a normal terminal is fine). Set this for that shell first:
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$env:USERPROFILE\.gradle"
+```
+
+The earlier native scaffold is in git at commit `556a4e8`.
 
 ## Tests
 
-There is no automated Python test suite; pytest is not installed and `tests/` is empty. The root `test_*.py` files are manual scripts that act on import, so **do not run bare `pytest`** here: it would collect them.
+Automated tests:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+```powershell
+cd mobile_app
+flutter analyze
+flutter test
+```
+
+`tests/` holds Python tests (standard `unittest`; pytest is not installed). Device behaviour is checked by hand with `docs/device-checklist.md`. The root `test_*.py` files are manual scripts that act on import, so **do not run bare `pytest`** here: it would collect them.
 
 | Script | What it really does |
 |---|---|

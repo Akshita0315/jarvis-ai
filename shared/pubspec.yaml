@@ -1,0 +1,17 @@
+# A Dart package only so the Flutter app can bundle these files.
+# Python reads the same JSON directly.
+name: jarvis_shared
+description: "Tool catalog shared by the phone, backend and Windows assistant."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  assets:
+    - tools.json
