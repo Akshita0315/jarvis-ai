@@ -2,6 +2,7 @@ package com.jarvis.jarvis_device.policy
 
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeParseException
 import org.json.JSONArray
@@ -49,9 +50,44 @@ internal object Tools {
             )
         },
         "open_url" to { it.url("url") },
+        "get_time" to { GetTime },
+        "get_weather" to { GetWeather(it.text("place", 100)) },
+        "find_contact" to { FindContact(it.text("name", 100)) },
+        "place_call" to { PlaceCall(it.text("to", 100)) },
+        "send_sms" to { SendSms(it.text("to", 100), it.text("message", 1000)) },
+        "send_chat_message" to { SendChatMessage(it.text("to", 100), it.text("message", 1000)) },
+        "list_calendar_events" to {
+            val from = it.date("start")
+            val to = it.date("end")
+            if (to < from || to > from.plusDays(62)) throw invalid("not a usable range of days")
+            ListCalendarEvents(from, to)
+        },
+        "create_calendar_event" to {
+            CreateCalendarEvent(
+                it.text("title", 200), it.time("start"), it.time("end"),
+                it.optional("location") { key -> it.text(key, 200) },
+            )
+        },
+        "update_calendar_event" to {
+            UpdateCalendarEvent(
+                it.text("event_id", 20),
+                it.optional("title") { key -> it.text(key, 200) },
+                it.optional("start") { key -> it.time(key) },
+                it.optional("end") { key -> it.time(key) },
+                it.optional("location") { key -> it.text(key, 200) },
+            )
+        },
+        "save_memory" to { SaveMemory(it.text("content", 1000)) },
+        "search_memories" to { SearchMemories(it.text("query", 200)) },
     )
 
     val names: Set<String> get() = parsers.keys
+
+    /** Tools in the confirm tier. A test compares this with each [Action]. */
+    val needYes = setOf(
+        "open_url", "place_call", "send_sms", "send_chat_message", "create_calendar_event",
+        "update_calendar_event", "save_memory",
+    )
 
     fun parse(tool: String, argumentsJson: String): Action {
         val parser = parsers[tool] ?: throw ToolError("not_allowed", "I am not able to do that.")
@@ -114,6 +150,12 @@ private class Arguments(private val json: JSONObject) {
         LocalDateTime.parse(text(key, 16))
     } catch (_: DateTimeParseException) {
         throw invalid("$key is not a date and time")
+    }
+
+    fun date(key: String): LocalDate = try {
+        LocalDate.parse(text(key, 10))
+    } catch (_: DateTimeParseException) {
+        throw invalid("$key is not a date")
     }
 
     fun url(key: String): OpenUrl {

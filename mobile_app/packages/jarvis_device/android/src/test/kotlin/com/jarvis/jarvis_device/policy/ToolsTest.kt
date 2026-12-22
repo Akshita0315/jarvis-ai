@@ -24,16 +24,35 @@ class ToolsTest {
         for (case in phrases) {
             val action = Tools.parse(case.getString(1), case.getJSONObject(2).toString())
             assertEquals(case.getString(0), case.getString(1), action.tool)
+        }
+    }
+
+    /** Arguments for tools that have no offline phrase. */
+    private val samples = mapOf(
+        "get_weather" to """{"place":"Agra"}""",
+        "find_contact" to """{"name":"mom"}""",
+        "list_calendar_events" to """{"start":"2026-12-22","end":"2026-12-23"}""",
+        "create_calendar_event" to
+            """{"title":"x","start":"2026-12-22T10:00","end":"2026-12-22T11:00"}""",
+        "update_calendar_event" to """{"event_id":"id1","title":"x"}""",
+        "save_memory" to """{"content":"x"}""",
+        "search_memories" to """{"query":"x"}""",
+    )
+
+    @Test fun `every tool has the catalog's tier`() {
+        val actions = phrases.map { Tools.parse(it.getString(1), it.getJSONObject(2).toString()) } +
+            samples.map { (tool, arguments) -> Tools.parse(tool, arguments) }
+        assertEquals(Tools.names, actions.map { it.tool }.toSet())
+        for (action in actions) {
             val tier = catalog.getValue(action.tool).getInt("tier")
             assertEquals(action.tool, tier, action.tier.number)
+            assertEquals(action.tool, action.tier == Tier.CONFIRM, action.tool in Tools.needYes)
         }
-        // So every tool that exists has had its tier compared.
-        assertEquals(Tools.names, phrases.map { it.getString(1) }.toSet())
     }
 
     @Test fun `the engine knows exactly the finished phone tools`() {
         val finished = catalog.values.filter {
-            "\"android\"" in it.getJSONArray("platforms").toString() && it.getString("milestone") in "ab"
+            it.has("tier") && it.getString("milestone") in "abd"
         }
         assertEquals(finished.map { it.getString("name") }.toSet(), Tools.names)
     }
@@ -54,6 +73,9 @@ class ToolsTest {
             "set_reminder" to """{"text":"x","at":"2026-13-01T10:00"}""",
             "open_app" to """{"name":"  "}""", "open_settings_panel" to """{"panel":"apps"}""",
             "web_search" to """{"query":"${"a".repeat(501)}"}""",
+            "send_sms" to """{"to":"mom"}""",
+            "list_calendar_events" to """{"start":"2026-12-22","end":"2026-12-21"}""",
+            "list_calendar_events" to """{"start":"2026-01-01","end":"2026-12-31"}""",
         )) {
             val error = assertThrows("$tool $arguments", ToolError::class.java) {
                 Tools.parse(tool, arguments)
@@ -65,7 +87,12 @@ class ToolsTest {
     @Test fun `actions reach the phone with the right values`() {
         val phone = FakePhone()
         val runner = ActionRunner(phone) { Bench.NOW }
-        fun run(tool: String, arguments: String) = runner.run(Tools.parse(tool, arguments))
+        val session = CommandSession("", Origin.VOICE, "", 0)
+        fun run(tool: String, arguments: String): Map<String, Any?> {
+            var result: Result<Map<String, Any?>>? = null
+            runner.run(Tools.parse(tool, arguments), session) { result = it }
+            return result!!.getOrThrow()
+        }
 
         phone.screenLevel = 95
         assertEquals(100, run("set_brightness", """{"change":20}""")["level"])
@@ -107,6 +134,10 @@ class ToolsTest {
         fun usedIn(text: String) = sources.filter { text in it.readText() }.map { it.name }.toSet()
 
         assertEquals(setOf("AndroidPhone.kt", "Safety.kt"), usedIn("AndroidPhone("))
+        for (part in listOf("ContactsAndCalls(", "PhoneCalendar(")) {
+            val name = part.replace("ContactsAndCalls(", "People.kt").replace("(", ".kt")
+            assertEquals(setOf("AndroidPhone.kt", name), usedIn(part))
+        }
         assertEquals(setOf("ActionRunner.kt", "Safety.kt"), usedIn("ActionRunner("))
         assertEquals(setOf("PolicyEngine.kt"), usedIn("runner.run("))
         assertEquals(setOf("PolicyEngine.kt", "ConfirmActivity.kt"), usedIn("answer("))

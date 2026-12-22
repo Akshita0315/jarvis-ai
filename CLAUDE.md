@@ -4,16 +4,17 @@ Guidance for Claude Code (and people) working in this repository.
 
 ## What this is
 
-JARVIS is a personal voice assistant for Windows. It has four parts:
+JARVIS is a personal voice assistant for Windows. It has five parts:
 
 | Part | Location | State |
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (c), plus the native policy engine: offline commands, typed or after "Hey JARVIS" |
-| Shared tool catalog and phrases | `shared/` | Used by the phone app and Windows client; backend to follow |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (d), plus the native policy engine: offline commands, and others through Claude, typed or after "Hey JARVIS" |
+| Phone API (a second FastAPI app; Claude) | `backend/phone/` | Implemented |
+| Shared tool catalog and phrases | `shared/` | Used by the phone app, the phone API and the Windows client |
 
-The backend and voice client are separate processes that talk over HTTP. The Android app does not talk to either yet; the design is in `docs/architecture.md`.
+The chat backend and voice client are separate processes that talk over HTTP. The Android app talks only to the phone API. The design is in `docs/architecture.md`.
 
 ```
 mic -> "Hey JARVIS" (openWakeWord, offline)
@@ -59,6 +60,7 @@ Start the backend, then the voice client in a second terminal:
 |---|---|---|
 | `MONGODB_URI` | Yes, import fails without it | MongoDB Atlas connection string |
 | `NVIDIA_API_KEY` | Yes, import fails without it | NVIDIA NIM API key |
+| `ANTHROPIC_API_KEY` | Phone API only | Claude. Not needed after `ant auth login` |
 | `NVIDIA_MODEL` | No | Defaults to `deepseek-ai/deepseek-v4.1-flash` |
 | `GEMINI_API_KEY` | Only for `test_gemini.py` | Left over from the earlier Gemini version |
 
@@ -68,6 +70,8 @@ The local `.env` also defines `GOOGLE_GENAI_HTTP_CLIENT`, which no project code 
 
 - `backend/main.py`: creates the app and loads `.env` **before** importing the chat router. Keep that order.
 - `backend/chat.py`: every chat and memory route, the system prompt, and the LLM call.
+- `backend/store.py`: history and memory functions, shared with the phone API.
+- `backend/phone/`: see "Phone API".
 - `database/connection.py`: one shared `MongoClient` and the collection handles.
 
 | Route | Behaviour |
@@ -96,12 +100,37 @@ A `mongodb+srv://` hostname is looked up when `database/connection.py` is import
 | `conversations` | `session_id`, `created_at`, `last_activity` |
 | `memories` | `user_id`, `content`, `created_at` |
 | `users`, `tasks` | Handles defined, not used |
+| `phones`, `phone_pairing` | Phones that may use the phone API, and the current pairing code. Hashes only |
 | `connection_tests` | Written by `test_mongodb.py` |
 
 - Assistant messages are stored with role `model` (a Gemini convention) and mapped to `assistant` when read. Keep accepting both.
 - A message pair shares one `created_at`; ordering relies on `_id` as the tie-breaker.
 - The app is single-user: `user_id` is always `"default"`. Memories are shared across all sessions.
 - No indexes are created in code.
+
+## Phone API (`backend/phone/`)
+
+A separate app, because `backend/main.py` has no authentication: only this one may be reached from outside the PC.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.phone.app:app --port 8001
+```
+
+The phone needs `https`. With Tailscale on the PC and the phone, `tailscale serve --bg 8001` provides it at `https://<pc>.<tailnet>.ts.net`. Add a phone with a one-time code, and type both into the app under "PC and Claude":
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.phone.devices pair
+```
+
+`list` and `revoke <id>` manage the phones.
+
+- `app.py`: routes. `POST /phone/pair` is the only one without a token. `POST /phone/commands` starts a command and `POST /phone/commands/{id}/results` continues it with the phone's tool results. Both stream one JSON object per line: `text`, then `tools`, `done` or `error`.
+- `devices.py`: codes and tokens.
+- `assistant.py`: the Claude loop (`claude-opus-5-6`, low effort). Commands are kept in memory only, so run **one worker**. Within a command, never change earlier messages, the system prompt or the tools: Claude's thinking blocks are tied to them. Run tool calls only when `stop_reason` is `tool_use`.
+- A new tool that returns other people's text belongs in `OUTSIDE_TEXT`. Add a tool to `PLAIN_TOOLS` only if its commands never contain private data, because those are saved to history in full.
+- `weather.py`: Open-Meteo, no key.
+
+Tests use the real SDK with a fake network. They set `MONGODB_URI` themselves and never reach a real service.
 
 ## Voice client
 
@@ -133,23 +162,25 @@ Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_P
 
 ## Android app (`mobile_app/`)
 
-Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. (a) to (c) and the policy engine are written. Voice is English only.
+Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. (a) to (d) and the policy engine are written. Voice is English only.
 
 **The guardrails are a hard requirement.** Everything JARVIS does to the phone goes through the native policy engine; Flutter, the backend and the language model can only propose. Never add a Pigeon method that changes the phone, confirms an action, turns JARVIS back on or loosens a rule. Never add an action from the Tier 3 list in `docs/guardrails.md`.
 
-- `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords, and `AppGate.kt` says which apps may open.
-- `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone, and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
+- `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords, and `AppGate.kt` says which apps may open. `Resolver.kt` turns names and ids into the real contact, number or event before the user is asked; it can only look things up.
+- `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone (with `People.kt` and `PhoneCalendar.kt`), and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
 - `packages/jarvis_device/.../voice/`: `VoiceLoop.kt` decides whose turn it is to hear or speak and is tested on the PC. `WakeWord.kt` runs the openWakeWord models in `src/main/assets/wakeword/` (non-commercial licence, see `LICENSE.md` there). `ListeningService.kt` keeps it running, and `Microphone.kt` and `Voice.kt` are the Android parts. Never store, log or send sound or recognized words.
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
-- `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path (d).
-- `lib/router/fast_path.dart`: match, propose, and word the reply. `lib/command_box.dart` runs typed commands, limited to Tier 0 and 1. `lib/voice.dart` answers spoken ones; it runs in `voiceMain`, a second Flutter engine without a screen.
+- `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path.
+- `lib/router/fast_path.dart`: match, propose, and word the reply. `command_router.dart` uses it first and the smart path otherwise.
+- `lib/smart/`: talks to the phone API. Words sent to the PC must come from `forBackend`, which holds back codes and passwords.
+- `lib/command_box.dart` runs typed commands, limited to Tier 0 and 1. `lib/voice.dart` answers spoken ones; it runs in `voiceMain`, a second Flutter engine without a screen.
 - `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.
 
 `shared/tools.json` describes every planned capability (schema, platforms, milestone; `tier` for the phone, `confirm` for Windows). It does not permit anything: a phone tool exists once Kotlin has an `Action` for it, and a test keeps the tiers equal. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
 
 `shared/grammar.json` holds the offline phrases for the phone and Windows. The first matching rule wins, so **order matters**. There are two matchers, Dart and Python (which has only the slot types Windows needs). `shared/grammar_cases.json` is run by both test suites: add cases there whenever you change a phrase.
 
-To add a phone tool: check its catalog entry, add an `Action` with its tier, parse it in `Tools.kt`, run it in `ActionRunner.kt` through `PhoneControls`, then add a reply in `fast_path.dart`, phrases in `grammar.json`, and tests. Regenerating Pigeon is not needed.
+To add a phone tool: check its catalog entry, add an `Action` with its tier, parse it in `Tools.kt`, run it in `ActionRunner.kt` through `PhoneControls`, then add a reply in `fast_path.dart` and phrases in `grammar.json` (or a sample in `ToolsTest.kt` if it has none), and tests. Add Tier 2 tools to `Tools.needYes`. Regenerating Pigeon is not needed.
 
 After editing the Pigeon file, regenerate (never edit `*.g.dart` or `*.g.kt`):
 
@@ -212,7 +243,7 @@ When testing `system_control.py`, stub `subprocess.Popen`, `webbrowser.open` and
 - "yes" with nothing pending gets "There is no pending action to confirm" instead of reaching the LLM, which breaks yes/no replies in conversation.
 - `get_managed_file` blocks slashes but not drive prefixes: `d:foo.txt` resolves outside the managed folder.
 - The voice client times out after 60s, but the backend allows 60s per attempt plus retries, so the client can give up while the backend is still working and later saves the reply.
-- The API has no authentication. Do not expose it beyond localhost as it stands.
+- The chat API (port 8000) has no authentication. Do not expose it beyond localhost.
 - Some backend error responses include raw upstream error text.
 - `main.py` still describes the app as "powered by Google Gemini"; it uses NVIDIA.
 - `google-genai` is used only by `test_gemini.py`; `litellm` and `boto3` are not imported by project code.

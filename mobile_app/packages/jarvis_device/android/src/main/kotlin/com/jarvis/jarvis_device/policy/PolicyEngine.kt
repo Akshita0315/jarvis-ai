@@ -12,6 +12,14 @@ internal class Reply(
     val data: Map<String, Any?> = emptyMap(),
 )
 
+/** Either [problem], written to be spoken, or the rest. */
+internal class BackendRequest(
+    val words: String = "",
+    val tools: Set<String> = emptySet(),
+    val isLocked: Boolean = true,
+    val problem: String? = null,
+)
+
 /** One question to the user. A yes covers this [action], once. */
 internal class Confirmation(
     val id: String,
@@ -35,7 +43,7 @@ internal class Confirmation(
 internal class PolicyEngine(
     private val store: SafetyStore,
     private val log: ActivityLog,
-    private val apps: AppGate,
+    private val resolver: Resolver,
     private val confirmer: Confirmer,
     private val runner: ActionRunner,
     private val isLocked: () -> Boolean,
@@ -64,9 +72,9 @@ internal class PolicyEngine(
         // The microphone hears "Hey JARVIS" first, so "stop" alone is left over.
         if (STOP.matches(words) || origin == Origin.VOICE && STOP.matches("jarvis $words")) stop()
         if (store.stopped) return null
-        sessions.values.removeAll { it.expiresAt <= uptime() }
+        sessions.values.removeAll { !it.isAlive(uptime()) }
         val session = CommandSession(
-            UUID.randomUUID().toString(), origin, words, uptime() + SESSION_MS, mediaWasPlaying,
+            UUID.randomUUID().toString(), origin, words, uptime(), mediaWasPlaying,
         )
         sessions[session.id] = session
         return session.id
@@ -77,23 +85,39 @@ internal class PolicyEngine(
         sessions.remove(sessionId)
     }
 
+    fun isAlive(sessionId: String) = sessions[sessionId]?.isAlive(uptime()) ?: false
+
+    /**
+     * What may be sent to the backend about a command. Its words come from
+     * here, so that a code or password in them never leaves the phone.
+     */
+    fun forBackend(sessionId: String): BackendRequest {
+        val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) }
+        val problem = when {
+            session == null -> STOPPED.takeIf { store.stopped } ?: "That command has ended."
+            Sensitive.isIn(session.words) -> SENSITIVE
+            session.mediaWasPlaying -> MEDIA_PLAYING
+            else -> null
+        }
+        if (problem != null) return BackendRequest(problem = problem)
+        return BackendRequest(session!!.words, session.tools, isLocked())
+    }
+
     /** Checks a proposed tool call and runs it if every rule allows it. */
     fun submit(sessionId: String, tool: String, argumentsJson: String, reply: (Reply) -> Unit) {
-        val session = sessions[sessionId]?.takeIf { it.expiresAt > uptime() }
+        val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) }
         var action: Action? = null
         try {
             if (store.stopped) throw ToolError("stopped", STOPPED)
             if (session == null) {
                 throw ToolError("no_session", "That did not come from a command of yours.")
             }
+            session.used(uptime())
             action = Tools.parse(tool, argumentsJson)
-            if (action.texts.any(Sensitive::isIn)) {
-                throw ToolError(
-                    "sensitive", "That looks like it contains a code or password, so I will not use it.",
-                )
-            }
+            if (action.texts.any(Sensitive::isIn)) throw ToolError("sensitive", SENSITIVE)
             if (!session.allows(action)) throw ToolError("media_playing", MEDIA_PLAYING)
-            if (action is OpenApp) action = action.copy(app = apps.find(action.name))
+            if (action.needsUnlock && isLocked()) throw ToolError("locked", UNLOCK)
+            action = resolver.resolve(action, session)
             consider(action, session, reply)
         } catch (error: Exception) {
             refuse(action, tool, session, error, reply)
@@ -102,7 +126,7 @@ internal class PolicyEngine(
 
     /** Runs the confirmation screen without doing anything. */
     fun practise(reply: (Reply) -> Unit) {
-        val session = CommandSession("", Origin.SAFETY_SCREEN, "", Long.MAX_VALUE)
+        val session = CommandSession("", Origin.SAFETY_SCREEN, "", uptime())
         try {
             if (store.stopped) throw ToolError("stopped", STOPPED)
             consider(PracticeConfirmation, session, reply)
@@ -150,10 +174,11 @@ internal class PolicyEngine(
             store.stopped -> ToolError("stopped", STOPPED)
             expiresAt == null -> ToolError("not_shown", "You had not seen that question yet.")
             uptime() >= expiresAt -> return expire(question)
-            isLocked() -> ToolError("locked", "Unlock your phone first.")
+            isLocked() -> ToolError("locked", UNLOCK)
             else -> null
         }
         if (problem != null) return refuse(question, problem)
+        question.session.used(uptime())
         run(question.action, question.session, true, question.reply)
     }
 
@@ -222,20 +247,28 @@ internal class PolicyEngine(
             )
         }
         if (needsYes) limit.ran()
-        val result = try {
-            Reply(Status.DONE, data = runner.run(action))
-        } catch (error: Exception) {
-            if (needsYes) limit.failed()
-            val known = error as? ToolError
-            Reply(Status.FAILED, known?.code ?: "error", known?.message ?: "That did not work.")
+        // Before it runs, so that no later step can miss it.
+        if (action.readsOutsideText) session.hasReadOutsideText = true
+        runner.run(action, session) { result ->
+            session.used(uptime())
+            val answer = result.fold(
+                { Reply(Status.DONE, data = it) },
+                { error ->
+                    if (needsYes) limit.failed()
+                    val known = error as? ToolError
+                    Reply(
+                        Status.FAILED, known?.code ?: "error", known?.message ?: "That did not work.",
+                    )
+                },
+            )
+            val outcome = if (answer.status == Status.DONE) Outcome.DONE else Outcome.FAILED
+            try {
+                log.finish(id, outcome, answer.code)
+            } catch (_: Exception) {
+                // It already ran, and the entry still says it was started.
+            }
+            reply(answer)
         }
-        val outcome = if (result.status == Status.DONE) Outcome.DONE else Outcome.FAILED
-        try {
-            log.finish(id, outcome, result.code)
-        } catch (_: Exception) {
-            // It already ran, and the entry still says it was started.
-        }
-        reply(result)
     }
 
     private fun refuse(question: Confirmation, error: ToolError) =
@@ -272,7 +305,9 @@ internal class PolicyEngine(
 
     companion object {
         const val CONFIRM_MS = 15_000L
-        const val SESSION_MS = 60_000L
+        const val UNLOCK = "Unlock your phone first."
+        private const val SENSITIVE =
+            "That looks like it contains a code or password, so I will not use it."
         private const val MEDIA_PLAYING =
             "Something is playing, so I only take media, volume and stop commands. Pause it first."
         const val STOPPED = "JARVIS is stopped. You can turn it back on in Safety."

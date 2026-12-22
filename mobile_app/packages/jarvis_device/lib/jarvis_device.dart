@@ -2,4 +2,9 @@
 library;
 
 export 'src/device_api.g.dart'
-    show JarvisDeviceApi, PolicyResult, PolicyStatus, VoiceCommands;
+    show
+        JarvisDeviceApi,
+        PolicyResult,
+        PolicyStatus,
+        SmartRequest,
+        VoiceCommands;

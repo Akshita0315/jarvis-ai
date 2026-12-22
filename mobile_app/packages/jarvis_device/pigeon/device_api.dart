@@ -33,6 +33,22 @@ class PolicyResult {
   String dataJson;
 }
 
+/// What may be sent to the backend about a command: either [problem], written
+/// to be spoken, or the rest.
+class SmartRequest {
+  SmartRequest({
+    required this.words,
+    required this.tools,
+    required this.locked,
+    this.problem,
+  });
+
+  String words;
+  List<String> tools;
+  bool locked;
+  String? problem;
+}
+
 @HostApi()
 abstract class JarvisDeviceApi {
   /// Starts a command typed or tapped in the app and returns its session. Null
@@ -42,6 +58,17 @@ abstract class JarvisDeviceApi {
   /// Proposes one tool call. The policy engine decides whether it runs.
   @asyncCallback
   PolicyResult submit(String session, String tool, String argumentsJson);
+
+  /// Send only what this returns, never the words themselves: it holds back
+  /// codes and passwords.
+  SmartRequest forBackend(String session);
+
+  /// Speaks part of a reply to a spoken command that is still arriving.
+  void say(String session, String sentence);
+
+  /// The connection to the PC as JSON, which is stored encrypted.
+  String? readConnection();
+  void saveConnection(String? connection);
 
   void stopEverything();
 

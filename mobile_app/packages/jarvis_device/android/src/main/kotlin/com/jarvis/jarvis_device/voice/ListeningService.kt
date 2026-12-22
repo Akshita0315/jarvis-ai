@@ -102,8 +102,14 @@ private class FlutterBrain(context: Context, private val policy: PolicyEngine) :
 
         fun giveUpLater() {
             main.postDelayed(
-                // The user may still be answering a question.
-                { if (isOpen) if (policy.isAsking) giveUpLater() else finish(FAILED) }, SLOWEST_MS,
+                {
+                    // The user may still be answering a question, or Claude thinking.
+                    if (isOpen) {
+                        if (policy.isAsking || policy.isAlive(session)) giveUpLater()
+                        else finish(FAILED)
+                    }
+                },
+                CHECK_MS,
             )
         }
         giveUpLater()
@@ -116,6 +122,6 @@ private class FlutterBrain(context: Context, private val policy: PolicyEngine) :
 
     private companion object {
         const val FAILED = "Something went wrong."
-        const val SLOWEST_MS = 10_000L
+        const val CHECK_MS = 5_000L
     }
 }

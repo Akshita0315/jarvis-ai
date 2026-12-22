@@ -1,8 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_mobile/home_page.dart';
 import 'package:jarvis_mobile/router/command_matcher.dart';
+import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
+import 'package:jarvis_mobile/router/reply.dart';
 import 'package:jarvis_mobile/setup_item.dart';
+import 'package:jarvis_mobile/smart/backend_client.dart';
+import 'package:jarvis_mobile/smart/connection.dart';
+import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,12 +50,20 @@ void main() {
         },
       };
     final executor = ToolExecutor(device);
+    final connections = ConnectionStore(device);
+    final client = BackendClient(connections);
     await tester.pumpWidget(
       MaterialApp(
         home: HomePage(
           device: device,
           executor: executor,
-          fastPath: FastPath(matcher, executor),
+          router: CommandRouter(
+            executor,
+            FastPath(matcher, executor),
+            SmartPath(device, executor, connections, client),
+          ),
+          connections: connections,
+          client: client,
           setup: [
             SetupItem(
               'Microphone',
@@ -92,12 +105,40 @@ void main() {
     await tester.enterText(find.byType(TextField), 'write a poem');
     await tester.tap(find.byTooltip('Run'));
     await tester.pumpAndSettle();
-    expect(find.text('I cannot do that offline yet.'), findsOneWidget);
+    expect(find.text(notConnected), findsOneWidget);
 
     await tester.tap(find.text('Allow'));
     await tester.pumpAndSettle();
     expect(find.text('Allow'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('Allowed')), findsOneWidget);
+
+    await tester.tap(find.text('PC and Claude'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Address'),
+      'http://my-pc',
+    );
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('https'), findsOneWidget);
+    await connections.save((
+      address: Uri.parse('https://my-pc.a.ts.net'),
+      token: 'token',
+      keepHistory: true,
+    ));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
+    await tester.tap(find.text('PC and Claude'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect((await connections.read())!.keepHistory, isFalse);
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    expect(device.connection, isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('JARVIS is on'));
     expect(device.safetyOpened, isTrue);

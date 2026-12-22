@@ -1,5 +1,6 @@
 package com.jarvis.jarvis_device.policy
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 internal class FakeStore : SafetyStore {
@@ -66,6 +67,33 @@ internal class FakePhone : PhoneControls {
         record("alarm $hour:$minute $days")
     override fun setTimer(seconds: Int, label: String?) = record("timer $seconds")
     override fun remind(text: String, at: LocalDateTime) = record("remind $text $at")
+
+    var contacts = listOf(
+        Person("Mom", "+91 98765 43210", "Mobile", contact = 1),
+        Person("Mom", "011-2345678", "Home", contact = 1),
+        Person("Asha Rao", "9811111111", "Mobile", contact = 2),
+        Person("Asha Jain", "9822222222", "Mobile", contact = 3),
+        Person("Recharge", "*121#", "Mobile", contact = 4),
+    )
+    var events = listOf<CalendarEvent>()
+
+    override fun contactsLike(name: String) = contacts
+    override fun contactWith(number: String) =
+        contacts.find { People.plainNumber(it.number)?.takeLast(10) == number.takeLast(10) }
+    override fun isEmergencyNumber(number: String) = number == "118"
+    override fun call(number: String) = record("call $number")
+    override fun openDialler(number: String) = record("dialler $number")
+    override fun sendSms(person: Person, message: String) = record("sms ${person.number} $message")
+    override fun openChat(app: App, number: String, message: String) =
+        record("chat ${app.packageName} $number $message")
+    override fun events(from: LocalDate, to: LocalDate) = events
+    override fun addEvent(
+        title: String, start: LocalDateTime, end: LocalDateTime, location: String?,
+    ) = record("add $title $start $end $location")
+    override fun changeEvent(
+        event: CalendarEvent, title: String, start: LocalDateTime, end: LocalDateTime,
+        location: String?,
+    ) = record("change ${event.id} $title $start $end $location")
 }
 
 /** A phone, its engine, and shortcuts to talk to it. */
@@ -91,10 +119,13 @@ internal class Bench(
     )
 
     val engine = PolicyEngine(
-        store, log, AppGate(store, { installed }, { setOf("com.whatsapp", "com.example.shop") }),
+        store, log, Resolver(gate(), phone) { locked },
         this, ActionRunner(phone) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
         { onStopped() },
     )
+
+    private fun gate() =
+        AppGate(store, { installed }, { setOf("com.whatsapp", "com.example.shop") })
 
     override fun ask(confirmation: Confirmation) {
         asked += confirmation
@@ -127,6 +158,12 @@ internal class Bench(
     fun question(url: String = "https://example.com/a"): Confirmation {
         check(command("open_url", """{"url":"$url"}""") == null) { replies.last().code.orEmpty() }
         return asked.last().also { engine.shown(it.id) }
+    }
+
+    /** Says yes to the question that is open. */
+    fun yes() = asked.last().id.let {
+        engine.shown(it)
+        engine.answer(it, true)
     }
 
     @Suppress("UNCHECKED_CAST")

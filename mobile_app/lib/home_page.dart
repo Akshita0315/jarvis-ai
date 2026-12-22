@@ -2,8 +2,11 @@ import 'package:jarvis_device/jarvis_device.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'command_box.dart';
-import 'router/fast_path.dart';
+import 'connection_page.dart';
+import 'router/command_router.dart';
 import 'setup_item.dart';
+import 'smart/backend_client.dart';
+import 'smart/connection.dart';
 import 'tools/tool_executor.dart';
 
 class HomePage extends StatefulWidget {
@@ -11,13 +14,17 @@ class HomePage extends StatefulWidget {
     super.key,
     required this.device,
     required this.executor,
-    required this.fastPath,
+    required this.router,
+    required this.connections,
+    required this.client,
     required this.setup,
   });
 
   final JarvisDeviceApi device;
   final ToolExecutor executor;
-  final FastPath fastPath;
+  final CommandRouter router;
+  final ConnectionStore connections;
+  final BackendClient client;
   final List<SetupItem> setup;
 
   @override
@@ -31,6 +38,7 @@ class _HomePageState extends State<HomePage> {
   String? _error;
   bool _stopped = false;
   bool _listening = false;
+  bool _connected = false;
 
   @override
   void initState() {
@@ -54,11 +62,13 @@ class _HomePageState extends State<HomePage> {
     final granted = [for (final item in widget.setup) await item.isGranted()];
     await widget.device.appOpened();
     final listening = await widget.device.isListening();
+    final connected = await widget.connections.read() != null;
     if (!mounted) return;
     setState(() {
       _granted = granted;
       _stopped = session == null;
       _listening = listening;
+      _connected = connected;
       _error = result is ToolFailure ? result.message : null;
       _status = result is ToolSuccess ? result.data : null;
     });
@@ -85,6 +95,18 @@ class _HomePageState extends State<HomePage> {
     if (result case ToolFailure(:final message) || ToolDryRun(:final message)) {
       setState(() => _error = message);
     }
+  }
+
+  Future<void> _openConnection() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConnectionPage(
+          connections: widget.connections,
+          client: widget.client,
+        ),
+      ),
+    );
+    await _refresh();
   }
 
   Future<void> _request(SetupItem item) async {
@@ -130,7 +152,17 @@ class _HomePageState extends State<HomePage> {
               value: _listening,
               onChanged: _stopped ? null : _setListening,
             ),
-            CommandBox(fastPath: widget.fastPath, onDone: _refresh),
+            ListTile(
+              leading: const Icon(Icons.computer),
+              title: const Text('PC and Claude'),
+              subtitle: Text(
+                _connected
+                    ? 'Connected'
+                    : 'Connect to use more than set phrases',
+              ),
+              onTap: _openConnection,
+            ),
+            CommandBox(router: widget.router, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),
             ListTile(
               leading: const Icon(Icons.battery_std),

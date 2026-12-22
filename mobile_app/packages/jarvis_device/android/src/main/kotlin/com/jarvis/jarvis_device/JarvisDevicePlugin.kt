@@ -36,6 +36,23 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
         callback(Result.success(PolicyResult(status, reply.code, reply.message, data)))
     }
 
+    override fun forBackend(session: String): SmartRequest {
+        val request = safety.engine.forBackend(session)
+        return SmartRequest(
+            request.words, request.tools.toList(), request.isLocked, request.problem,
+        )
+    }
+
+    override fun say(session: String, sentence: String) {
+        safety.voice?.say(session, sentence)
+    }
+
+    override fun readConnection() = safety.connection.value
+
+    override fun saveConnection(connection: String?) {
+        safety.connection.value = connection
+    }
+
     override fun stopEverything() = safety.engine.stop()
     override fun openSafety() = context.startActivity(SafetyActivity.intent(context))
     override fun canSetBrightness() = safety.brightness.isAllowed

@@ -259,6 +259,60 @@ data class PolicyResult (
     return "PolicyResult(status=$status, code=$code, message=$message, dataJson=$dataJson)"
   }
 }
+
+/**
+ * What may be sent to the backend about a command: either [problem], written
+ * to be spoken, or the rest.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SmartRequest (
+  val words: String,
+  val tools: List<String>,
+  val locked: Boolean,
+  val problem: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SmartRequest {
+      val words = pigeonVar_list[0] as String
+      val tools = pigeonVar_list[1] as List<String>
+      val locked = pigeonVar_list[2] as Boolean
+      val problem = pigeonVar_list[3] as String?
+      return SmartRequest(words, tools, locked, problem)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      words,
+      tools,
+      locked,
+      problem,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SmartRequest
+    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.words)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.tools)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.locked)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.problem)
+    return result
+  }
+  override fun toString(): String {
+    return "SmartRequest(words=$words, tools=$tools, locked=$locked, problem=$problem)"
+  }
+}
 private open class DeviceApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -272,6 +326,11 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
           PolicyResult.fromList(it)
         }
       }
+      131.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SmartRequest.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -283,6 +342,10 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
       }
       is PolicyResult -> {
         stream.write(130)
+        writeValue(stream, value.toList())
+      }
+      is SmartRequest -> {
+        stream.write(131)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -300,6 +363,16 @@ interface JarvisDeviceApi {
   fun beginCommand(words: String): String?
   /** Proposes one tool call. The policy engine decides whether it runs. */
   fun submit(session: String, tool: String, argumentsJson: String, callback: (Result<PolicyResult>) -> Unit)
+  /**
+   * Send only what this returns, never the words themselves: it holds back
+   * codes and passwords.
+   */
+  fun forBackend(session: String): SmartRequest
+  /** Speaks part of a reply to a spoken command that is still arriving. */
+  fun say(session: String, sentence: String)
+  /** The connection to the PC as JSON, which is stored encrypted. */
+  fun readConnection(): String?
+  fun saveConnection(connection: String?)
   fun stopEverything()
   /** Opens the native screen with the kill switch, dry run, apps and log. */
   fun openSafety()
@@ -358,6 +431,75 @@ interface JarvisDeviceApi {
                 reply.reply(DeviceApiPigeonUtils.wrapResult(data))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forBackend$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.forBackend(sessionArg))
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.say$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            val sentenceArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.say(sessionArg, sentenceArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readConnection$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.readConnection())
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveConnection$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val connectionArg = args[0] as String?
+            val wrapped: List<Any?> = try {
+              api.saveConnection(connectionArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

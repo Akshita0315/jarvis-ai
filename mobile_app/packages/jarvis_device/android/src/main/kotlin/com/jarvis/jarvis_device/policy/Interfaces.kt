@@ -1,5 +1,6 @@
 package com.jarvis.jarvis_device.policy
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** Settings that must survive a restart. Writes are saved before returning. */
@@ -43,8 +44,32 @@ internal interface Confirmer {
     fun dismiss()
 }
 
+/** What [Resolver] may use: it looks things up and can change nothing. */
+internal interface ContactLookup {
+    /** Contacts that could be [name]. [People] chooses between them. */
+    fun contactsLike(name: String): List<Person>
+    fun contactWith(number: String): Person?
+    fun isEmergencyNumber(number: String): Boolean
+}
+
+internal interface ContactAccess : ContactLookup {
+    fun call(number: String)
+    fun openDialler(number: String)
+    fun sendSms(person: Person, message: String)
+    fun openChat(app: App, number: String, message: String)
+}
+
+internal interface CalendarAccess {
+    fun events(from: LocalDate, to: LocalDate): List<CalendarEvent>
+    fun addEvent(title: String, start: LocalDateTime, end: LocalDateTime, location: String?)
+    fun changeEvent(
+        event: CalendarEvent, title: String, start: LocalDateTime, end: LocalDateTime,
+        location: String?,
+    )
+}
+
 /** Direct control of the phone. Only [ActionRunner] may use it. */
-internal interface PhoneControls {
+internal interface PhoneControls : ContactAccess, CalendarAccess {
     fun setFlashlight(on: Boolean)
     fun status(): Map<String, Any?>
     fun getVolume(stream: Stream): Int

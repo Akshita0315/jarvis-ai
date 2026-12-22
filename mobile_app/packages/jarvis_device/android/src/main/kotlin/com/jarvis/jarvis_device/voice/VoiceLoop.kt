@@ -50,6 +50,10 @@ internal class VoiceLoop(
     private var session: String? = null
     private var question: Confirmation? = null
 
+    /** Sentences still to be said, and whether one is being said now. */
+    private val sentences = ArrayDeque<String>()
+    private var isSpeaking = false
+
     fun start() {
         if (isRunning) return
         isRunning = true
@@ -58,11 +62,10 @@ internal class VoiceLoop(
 
     fun stop() {
         isRunning = false
-        step++
+        nextStep()
         session?.let(engine::endCommand)
         session = null
         question = null
-        ears.close()
         mouth.silence()
     }
 
@@ -100,14 +103,38 @@ internal class VoiceLoop(
                 engine.endCommand(id)
                 session = null
                 question = null
-                say(reply)
+                if (reply.isNotBlank()) sentences += reply
+                speakNext()
             }
         }
     }
 
     private fun say(text: String) {
-        val turn = nextStep()
-        mouth.speak(text) { if (turn == step) waitForWakeWord() }
+        nextStep()
+        sentences += text
+        speakNext()
+    }
+
+    /** One sentence of a reply that is still arriving. */
+    fun say(id: String, sentence: String) {
+        if (session != id || question != null || sentence.isBlank()) return
+        sentences += sentence
+        speakNext()
+    }
+
+    private fun speakNext() {
+        if (isSpeaking) return
+        val next = sentences.removeFirstOrNull()
+            // Between sentences, the rest of the reply may still be on its way.
+            ?: return if (session == null) waitForWakeWord() else Unit
+        isSpeaking = true
+        val turn = step
+        mouth.speak(next) {
+            if (turn == step) {
+                isSpeaking = false
+                speakNext()
+            }
+        }
     }
 
     /** Reads [asked] out, calls [onHeard] when it ends, then listens for the answer. */
@@ -115,7 +142,7 @@ internal class VoiceLoop(
         if (!isRunning) return onHeard()
         val turn = nextStep()
         question = asked
-        mouth.speak("${asked.action.description}. ${SpokenAnswer.prompt(asked.action)}") {
+        mouth.speak("${asked.action.spoken}. ${SpokenAnswer.prompt(asked.action)}") {
             if (turn == step) {
                 onHeard()
                 listenForAnswer(asked, ANSWER_TRIES)
@@ -151,6 +178,8 @@ internal class VoiceLoop(
 
     private fun nextStep(): Int {
         ears.close()
+        sentences.clear()
+        isSpeaking = false
         return ++step
     }
 

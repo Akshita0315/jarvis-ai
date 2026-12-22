@@ -9,6 +9,12 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   final proposals = <(String session, String tool, Object? args)>[];
   var status = PolicyStatus.done;
   String? message;
+  String? code;
+
+  /// Why the words of a command may not be sent to the PC.
+  String? problem;
+  String? connection;
+  final spoken = <String>[];
   Map<String, Object?> data = {};
   var stopped = false;
   var safetyOpened = false;
@@ -36,12 +42,27 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
     proposals.add((session, tool, args));
     return PolicyResult(
       status: status,
-      code: status == PolicyStatus.done ? null : 'code',
+      code: status == PolicyStatus.done ? null : code ?? 'code',
       message: message,
       dataJson: jsonEncode(answer?.call(tool, args) ?? data),
     );
   }
 
+  @override
+  Future<SmartRequest> forBackend(String session) async => SmartRequest(
+    words: words.lastOrNull ?? 'heard',
+    tools: ['send_sms'],
+    locked: false,
+    problem: problem,
+  );
+  @override
+  Future<void> say(String session, String sentence) async =>
+      spoken.add(sentence);
+  @override
+  Future<String?> readConnection() async => connection;
+  @override
+  Future<void> saveConnection(String? connection) async =>
+      this.connection = connection;
   @override
   Future<void> stopEverything() async => stopped = true;
   @override

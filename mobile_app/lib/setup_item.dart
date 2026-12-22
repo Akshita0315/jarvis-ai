@@ -41,6 +41,26 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
     Permission.ignoreBatteryOptimizations,
   ),
   SetupItem.permission(
+    'Contacts',
+    'Find who to call or message. The PC only gets names, never numbers',
+    Permission.contacts,
+  ),
+  SetupItem.permission(
+    'Phone',
+    'Call someone after you say yes',
+    Permission.phone,
+  ),
+  SetupItem.permission(
+    'SMS',
+    'Send a text after you say yes. JARVIS cannot read your SMS',
+    Permission.sms,
+  ),
+  SetupItem.permission(
+    'Calendar',
+    'Read your events, and add or change one after you say yes',
+    Permission.calendarFullAccess,
+  ),
+  SetupItem.permission(
     'Do Not Disturb access',
     'Turn Do Not Disturb on and off, and silence the ringer',
     Permission.accessNotificationPolicy,

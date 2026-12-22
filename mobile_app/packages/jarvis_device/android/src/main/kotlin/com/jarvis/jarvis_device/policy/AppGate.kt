@@ -51,6 +51,8 @@ internal class AppGate(
         // These also take payments. Their payment screens stay off limits.
         private val CHAT_APPS = setOf("com.whatsapp", "com.whatsapp.w4b")
 
+        fun isWhatsApp(app: App) = app.packageName in CHAT_APPS
+
         fun isProtected(app: App, handlesPayments: Set<String>): Boolean {
             if (app.packageName in CHAT_APPS) return false
             return app.packageName in PROTECTED || app.packageName in handlesPayments ||

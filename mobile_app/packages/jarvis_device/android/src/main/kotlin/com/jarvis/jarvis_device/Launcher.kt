@@ -100,7 +100,7 @@ internal class Launcher(private val context: Context) {
         start(intent)
     }
 
-    private fun start(intent: Intent) {
+    fun start(intent: Intent) {
         context.requireCanShow()
         try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

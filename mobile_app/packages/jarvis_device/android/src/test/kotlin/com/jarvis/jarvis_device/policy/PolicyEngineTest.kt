@@ -42,7 +42,7 @@ class PolicyEngineTest {
         assertEquals("no_session", bench.submit("made-up", "set_flashlight", """{"on":true}""")?.code)
 
         val session = bench.engine.beginCommand(Origin.VOICE, "")!!
-        bench.time += PolicyEngine.SESSION_MS
+        bench.time += CommandSession.IDLE_MS
         assertEquals("no_session", bench.submit(session, "set_flashlight", """{"on":true}""")?.code)
         assertEquals(emptyList<String>(), phone.calls)
     }

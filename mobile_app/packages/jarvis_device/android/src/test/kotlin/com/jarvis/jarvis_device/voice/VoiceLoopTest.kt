@@ -20,6 +20,7 @@ class VoiceLoopTest {
     /** The tool call that the matcher proposes next. */
     private var tool = "set_flashlight" to """{"on":true}"""
     private var onReply: (String) -> Unit = {}
+    private var answersAtOnce = true
     private var commands = 0
     private var lastSession = ""
 
@@ -57,6 +58,7 @@ class VoiceLoopTest {
             commands++
             lastSession = session
             this@VoiceLoopTest.onReply = onReply
+            if (!answersAtOnce) return
             bench.engine.submit(session, tool.first, tool.second) {
                 onReply(it.message ?: "Done.")
             }
@@ -198,6 +200,44 @@ class VoiceLoopTest {
         hear("turn on the torch")
         assertEquals(emptyList<String>(), bench.phone.calls)
         assertTrue(said, "playing" in said)
+    }
+
+    @Test fun `a reply is spoken sentence by sentence as it arrives`() {
+        wake()
+        tool = "place_call" to """{"to":"Mom"}"""
+        hear("call mom")
+        val question = said
+        loop.say(lastSession, "Not during a question.")
+        assertEquals(question, said)
+        finishSpeaking()
+        hear("yes, call")
+
+        // The brain in this test has already replied, so start again by hand.
+        finishSpeaking()
+        answersAtOnce = false
+        wake()
+        hear("tell me a story")
+        loop.say(lastSession, "One.")
+        loop.say(lastSession, "Two.")
+        loop.say("another command", "Wrong.")
+        assertEquals("One.", said)
+        finishSpeaking()
+        assertEquals("Two.", said)
+        finishSpeaking()
+        assertFalse(isListening)
+        loop.say(lastSession, "Three.")
+        onReply("")
+        assertEquals("Three.", said)
+        assertFalse(isListening)
+        finishSpeaking()
+        assertTrue(onWakeWord != null)
+    }
+
+    @Test fun `numbers in a question are read digit by digit`() {
+        wake()
+        tool = "place_call" to """{"to":"Mom"}"""
+        hear("call mom")
+        assertTrue(said, said.startsWith("Call Mom, Mobile, + 9 1 9 8 7 6 5 4 3 2 1 0."))
     }
 
     @Test fun `a command cannot do more once its reply was given`() {

@@ -4,7 +4,6 @@ import time
 import traceback
 
 from uuid import uuid4
-from datetime import datetime, timezone
 
 from bson import ObjectId
 from dotenv import load_dotenv
@@ -12,11 +11,14 @@ from fastapi import APIRouter, HTTPException
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-from database.connection import (
-    messages_collection,
-    conversations_collection,
-    memories_collection,
+from backend.store import (
+    DEFAULT_USER_ID,
+    get_conversation_history,
+    get_memories,
+    remember,
+    save_conversation,
 )
+from database.connection import memories_collection
 
 load_dotenv()
 
@@ -46,10 +48,6 @@ MODEL = os.getenv(
 )
 
 MAX_RETRIES = 3
-HISTORY_LIMIT = 20
-MEMORY_LIMIT = 30
-
-DEFAULT_USER_ID = "default"
 
 
 # --------------------------------------------------
@@ -88,19 +86,7 @@ def extract_explicit_memory(message: str):
             if not memory_content:
                 return None
 
-            existing_memory = memories_collection.find_one({
-                "user_id": DEFAULT_USER_ID,
-                "content": memory_content,
-            })
-
-            if existing_memory:
-                return memory_content
-
-            memories_collection.insert_one({
-                "user_id": DEFAULT_USER_ID,
-                "content": memory_content,
-                "created_at": datetime.now(timezone.utc),
-            })
+            remember(memory_content)
 
             return memory_content
 
@@ -124,32 +110,16 @@ def save_memory(request: MemoryRequest):
 
     try:
 
-        existing = memories_collection.find_one({
-            "user_id": DEFAULT_USER_ID,
-            "content": content,
-        })
-
-        if existing:
-
-            return {
-                "status": "success",
-                "message": "Memory already exists.",
-                "memory_id": str(existing["_id"]),
-                "content": content,
-            }
-
-        memory = {
-            "user_id": DEFAULT_USER_ID,
-            "content": content,
-            "created_at": datetime.now(timezone.utc),
-        }
-
-        result = memories_collection.insert_one(memory)
+        memory_id, is_new = remember(content)
 
         return {
             "status": "success",
-            "message": "Memory saved successfully.",
-            "memory_id": str(result.inserted_id),
+            "message": (
+                "Memory saved successfully."
+                if is_new
+                else "Memory already exists."
+            ),
+            "memory_id": str(memory_id),
             "content": content,
         }
 
@@ -168,7 +138,7 @@ def save_memory(request: MemoryRequest):
 # --------------------------------------------------
 
 @router.get("/memories")
-def get_memories():
+def view_memories():
 
     try:
 
@@ -312,119 +282,12 @@ SAVED USER MEMORIES:
 
 
 # --------------------------------------------------
-# RETRIEVE CONVERSATION HISTORY
-# --------------------------------------------------
-
-def get_conversation_history(session_id: str):
-
-    previous_messages = list(
-        messages_collection.find(
-            {"session_id": session_id},
-            {
-                "_id": 1,
-                "role": 1,
-                "content": 1,
-                "created_at": 1,
-            },
-        )
-        .sort([
-            ("created_at", -1),
-            ("_id", -1),
-        ])
-        .limit(HISTORY_LIMIT)
-    )
-
-    previous_messages.reverse()
-
-    conversation_history = []
-
-    for message in previous_messages:
-
-        role = message.get("role")
-
-        if role == "user":
-            api_role = "user"
-
-        elif role in ("model", "assistant"):
-            api_role = "assistant"
-
-        else:
-            continue
-
-        content = message.get("content")
-
-        if not isinstance(content, str) or not content.strip():
-            continue
-
-        conversation_history.append({
-            "role": api_role,
-            "content": content,
-        })
-
-    return conversation_history
-
-
-# --------------------------------------------------
 # RETRIEVE LONG-TERM MEMORIES
 # --------------------------------------------------
 
 def get_memory_context():
 
-    saved_memories = list(
-        memories_collection.find(
-            {"user_id": DEFAULT_USER_ID},
-            {"_id": 0, "content": 1},
-        )
-        .sort("created_at", -1)
-        .limit(MEMORY_LIMIT)
-    )
-
-    return "\n".join(
-        f"- {memory['content']}"
-        for memory in saved_memories
-        if memory.get("content")
-    )
-
-
-# --------------------------------------------------
-# SAVE CONVERSATION
-# --------------------------------------------------
-
-def save_conversation(
-    session_id: str,
-    user_message: str,
-    assistant_reply: str
-):
-
-    now = datetime.now(timezone.utc)
-
-    messages_collection.insert_many([
-        {
-            "session_id": session_id,
-            "role": "user",
-            "content": user_message,
-            "created_at": now,
-        },
-        {
-            "session_id": session_id,
-            "role": "model",
-            "content": assistant_reply,
-            "created_at": now,
-        },
-    ])
-
-    conversations_collection.update_one(
-        {"session_id": session_id},
-        {
-            "$set": {
-                "last_activity": now,
-            },
-            "$setOnInsert": {
-                "created_at": now,
-            },
-        },
-        upsert=True,
-    )
+    return "\n".join(f"- {memory}" for memory in get_memories())
 
 
 # --------------------------------------------------

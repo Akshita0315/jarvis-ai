@@ -56,7 +56,8 @@ class ToolCatalogTest(unittest.TestCase):
         for name in (
             "place_call", "send_sms", "reply_to_notification", "open_url",
             "dismiss_notifications", "create_calendar_event", "tap_element",
-            "type_text", "save_memory",
+            "type_text", "save_memory", "send_chat_message",
+            "update_calendar_event", "share_file",
         ):
             self.assertEqual(TOOLS[name]["tier"], 2, name)
 

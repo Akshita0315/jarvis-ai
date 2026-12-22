@@ -24,6 +24,10 @@ messages_collection = db["messages"]
 memories_collection = db["memories"]
 tasks_collection = db["tasks"]
 
+# Phones that may use the phone API, and the code that adds one.
+phones_collection = db["phones"]
+pairing_collection = db["phone_pairing"]
+
 
 def test_connection():
     client.admin.command("ping")

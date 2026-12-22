@@ -9,11 +9,11 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
 import com.jarvis.jarvis_device.policy.PolicyEngine
+import com.jarvis.jarvis_device.policy.Resolver
 import com.jarvis.jarvis_device.policy.SafetyStore
 import com.jarvis.jarvis_device.voice.ListeningService
 import com.jarvis.jarvis_device.voice.VoiceLoop
@@ -28,11 +28,19 @@ internal class Safety private constructor(private val context: Context) {
     private val launcher = Launcher(context)
     val apps = AppGate(store, launcher::installedApps, launcher::paymentApps)
 
+    private val phone = AndroidPhone(context, launcher, brightness)
+    private val isLocked: () -> Boolean =
+        context.getSystemService(KeyguardManager::class.java)::isKeyguardLocked
+
+    /** Address and token of the user's PC. */
+    val connection = SecretStore(context, "connection")
+
     val engine = PolicyEngine(
-        store, log, apps,
+        store, log,
+        resolver = Resolver(apps, phone, isLocked),
         confirmer = ScreenConfirmer(context),
-        runner = ActionRunner(AndroidPhone(context, launcher, brightness)),
-        isLocked = context.getSystemService(KeyguardManager::class.java)::isKeyguardLocked,
+        runner = ActionRunner(phone),
+        isLocked = isLocked,
         uptime = SystemClock::elapsedRealtime,
         clock = System::currentTimeMillis,
         isMediaPlaying = { isPlayingAloud(context) },
@@ -69,8 +77,7 @@ internal class Safety private constructor(private val context: Context) {
 
     val isListening get() = preferences.wantsListening && !store.stopped && mayListen()
 
-    private fun mayListen() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-        PackageManager.PERMISSION_GRANTED
+    private fun mayListen() = context.has(Manifest.permission.RECORD_AUDIO)
 
     fun showNotification() = context.getSystemService(NotificationManager::class.java)
         .notify(NOTIFICATION_ID, notification())

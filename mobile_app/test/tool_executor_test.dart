@@ -1,7 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_device/jarvis_device.dart';
 import 'package:jarvis_mobile/router/command_matcher.dart';
+import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
+import 'package:jarvis_mobile/router/reply.dart';
+import 'package:jarvis_mobile/smart/backend_client.dart';
+import 'package:jarvis_mobile/smart/connection.dart';
+import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
 import 'package:jarvis_mobile/voice.dart';
@@ -13,7 +18,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late CommandMatcher matcher;
   late FakeDevice device;
-  late FastPath fastPath;
+  late CommandRouter router;
 
   // Loads the bundled assets, so this also proves the app can find them.
   setUpAll(() async {
@@ -22,12 +27,18 @@ void main() {
 
   setUp(() {
     device = FakeDevice();
-    fastPath = FastPath(matcher, ToolExecutor(device));
+    final executor = ToolExecutor(device);
+    final connections = ConnectionStore(device);
+    router = CommandRouter(
+      executor,
+      FastPath(matcher, executor),
+      SmartPath(device, executor, connections, BackendClient(connections)),
+    );
   });
 
   test('a command is proposed in its own session, with its words', () async {
     device.data = {'stream': 'media', 'level': 50};
-    final reply = await fastPath.handle('set volume to 50');
+    final reply = await router.handle('set volume to 50');
 
     expect(device.words, ['set volume to 50']);
     final (session, tool, args) = device.proposals.single;
@@ -44,31 +55,32 @@ void main() {
       (PolicyStatus.dryRun, true),
     ]) {
       device.status = status;
-      expect(await fastPath.handle('torch on'), (text: 'Because.', ok: ok));
+      expect(await router.handle('torch on'), (text: 'Because.', ok: ok));
     }
   });
 
   test('stop reaches the engine although no phrase matches it', () async {
-    final reply = await fastPath.handle('jarvis stop');
-    expect(reply!.ok, isFalse);
+    final reply = await router.handle('jarvis stop');
+    expect(reply.ok, isFalse);
     expect(reply.text, contains('stopped'));
-    expect(await fastPath.handle('torch on'), reply);
+    expect(await router.handle('torch on'), reply);
     expect(device.proposals, isEmpty);
   });
 
-  test('unmatched phrases are left for the smart path', () async {
-    expect(await fastPath.handle("message mom I'm late"), isNull);
+  test('unmatched phrases need the PC', () async {
+    final reply = await router.handle("message mom I'm late");
+    expect(reply, (text: notConnected, ok: false));
     expect(device.proposals, isEmpty);
   });
 
   test(
     'a spoken command stays in the session that native code began',
     () async {
-      final spoken = SpokenCommands(fastPath);
+      final spoken = SpokenCommands(device, router);
       device.data = {'on': true};
       expect(await spoken.handle('heard', 'torch on'), 'Flashlight on.');
       expect(device.proposals.single.$1, 'heard');
-      expect(await spoken.handle('heard', 'write a poem'), cannotDoOffline);
+      expect(await spoken.handle('heard', 'write a poem'), notConnected);
       // Beginning a session here would turn it into a typed command.
       expect(device.words, isEmpty);
     },
@@ -103,6 +115,12 @@ void main() {
       ('set_timer', {'seconds': 3900}, 'Timer set for 1 hour 5 minutes.'),
       ('open_url', {'url': 'https://example.com/a'}, 'Opening example.com.'),
       ('navigate_to', {'destination': 'Agra'}, 'Directions to Agra.'),
+      (
+        'get_time',
+        {'time': '2026-12-22T15:05'},
+        'It is 3:05 PM on Tuesday, 22 December.',
+      ),
+      ('place_call', {'to': 'Mom'}, 'Calling Mom.'),
     ]) {
       expect(describe(tool, data), reply);
     }

@@ -32,6 +32,8 @@
 
     {"tool": "get_device_status", "phrases": ["(?:what(?:'s| is) (?:the |my )?|how much |check (?:the |my )?|show (?:the |my )?)?battery(?: (?:level|percentage|status|life))?(?: (?:is left|left|do i have|do i have left))?", "is (?:the |my )?phone charging", "(?:what(?:'s| is) )?(?:the |my )?(?:phone|device) status"]},
 
+    {"tool": "get_time", "phrases": ["what(?:'s| is) the time", "what time is it", "tell me the time", "what(?:'s| is) (?:the|today's) date(?: today)?", "what day is (?:it|today)(?: today)?"]},
+
     {"tool": "set_volume", "args": {"stream": "media", "level": 0}, "phrases": ["mute(?: (?:the |my )?(?:phone|volume|sound|media|music))?"]},
     {"tool": "set_volume", "args": {"stream": "media", "level": 100}, "phrases": ["(?:full|max|maximum) volume", "(?:set |turn )?(?:the )?volume (?:to |up to )?(?:full|max|maximum)"]},
     {"tool": "set_volume", "args": {"stream": "media"}, "phrases": ["(?:set |turn |change |make |put )?(?:the )?volume (?:up |down )?(?:to |at )?{level:number}(?: percent| ?%)?"]},
@@ -75,6 +77,10 @@
     {"tool": "open_url", "platforms": ["android"], "phrases": ["(?:open|go to|visit) {url:domain}"]},
     {"tool": "open_app", "platforms": ["windows"], "phrases": ["open(?: the)? (?:website|site) {name:text}", "open {name:text}"]},
     {"tool": "open_app", "platforms": ["android"], "phrases": ["(?:open|launch|start)(?: up)?(?: the| my)? {name:name}(?: app)?"]},
+
+    {"tool": "send_chat_message", "phrases": ["(?:send (?:an? )?whatsapp(?: message)? to|whatsapp) {to:name} (?:saying that|saying|that says|to say) {message:name}", "(?:send (?:an? )?(?:sms|text|message|text message) to|text|message|sms) {to:name} on whatsapp (?:saying that|saying|that says|to say) {message:name}", "(?:send (?:an? )?(?:sms|text|message|text message) to|text|message|sms) {to:name} (?:saying that|saying|that says|to say) {message:name} (?:on|in|via) whatsapp"]},
+    {"tool": "send_sms", "phrases": ["(?:send (?:an? )?(?:sms|text|message|text message) to|text|message|sms) {to:name} (?:saying that|saying|that says|to say) {message:name}"]},
+    {"tool": "place_call", "phrases": ["(?:call|dial|ring up|phone up|make a call to) {to:name}"]},
 
     {"tool": "web_search", "phrases": ["(?:search|google)(?: the)?(?: web| google| internet| online)? for {query:text}", "(?:search|google) {query:text}"]}
   ]

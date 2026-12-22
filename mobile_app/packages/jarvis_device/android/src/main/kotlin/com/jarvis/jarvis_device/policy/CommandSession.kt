@@ -10,13 +10,42 @@ internal enum class Origin { VOICE, APP, SAFETY_SCREEN }
 internal class CommandSession(
     val id: String,
     val origin: Origin,
-    private val words: String,
-    val expiresAt: Long,
+    val words: String,
+    private val startedAt: Long,
     /** Something was playing on the speaker, so it may be what gave the command. */
-    private val mediaWasPlaying: Boolean = false,
+    val mediaWasPlaying: Boolean = false,
 ) {
     /** Set once this command has read text from outside, which may be hostile. */
     var hasReadOutsideText = false
+
+    private var lastUsedAt = startedAt
+    private val items = mutableMapOf<String, Any>()
+
+    fun isAlive(now: Long) = now - lastUsedAt < IDLE_MS && now - startedAt < LONGEST_MS
+
+    fun used(now: Long) {
+        lastUsedAt = now
+    }
+
+    /**
+     * Gives [item] an id that works only during this command. The language
+     * model gets the id, so it cannot make up a contact or an event.
+     */
+    fun remember(item: Any): String = "id${items.size + 1}".also { items[it] = item }
+
+    inline fun <reified T> item(id: String): T? = find(id) as? T
+    fun find(id: String): Any? = items[id]
+
+    fun saidNumber(number: String) = Regex("[0-9](?:[\\s().-]{0,2}[0-9])*").findAll(words)
+        .any { said -> said.value.filter(Char::isDigit) == number.removePrefix("+") }
+
+    /** Everything Claude may propose in this command. */
+    val tools: Set<String>
+        get() = when {
+            mediaWasPlaying -> setOf("media_control", "set_volume")
+            origin == Origin.APP -> Tools.names - Tools.needYes
+            else -> Tools.names
+        }
 
     fun allows(action: Action) =
         !mediaWasPlaying || action is MediaControl || action is SetVolume
@@ -35,5 +64,11 @@ internal class CommandSession(
             "(?<![\\p{L}\\p{N}@._/-])(?:https?://)?(?:www\\.)?" + Regex.escape(address.lowercase()) +
                 "/?(?![\\p{L}\\p{N}@_/?#=\\&%-]|\\.[\\p{L}\\p{N}])",
         ).containsMatchIn(said)
+    }
+
+    companion object {
+        /** Longer than Claude should need between two steps. */
+        const val IDLE_MS = 60_000L
+        const val LONGEST_MS = 5 * 60_000L
     }
 }

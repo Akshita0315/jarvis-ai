@@ -13,6 +13,13 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <!-- Calls, SMS and calendar. Contacts are only read, and SMS cannot be read. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <uses-permission android:name="android.permission.CALL_PHONE"/>
+    <uses-permission android:name="android.permission.SEND_SMS"/>
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+    <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <queries>
         <!-- Lets JARVIS see which apps can be opened by name. -->
         <intent>
@@ -53,6 +60,7 @@
             android:exported="false"
             android:foregroundServiceType="microphone"/>
         <receiver android:name=".StopReceiver" android:exported="false"/>
+        <receiver android:name=".SmsResultReceiver" android:exported="false"/>
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

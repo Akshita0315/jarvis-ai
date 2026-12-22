@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'router/fast_path.dart';
+import 'router/command_router.dart';
 
 /// Types a command. Unlike spoken ones, these can never reach Tier 2.
 class CommandBox extends StatefulWidget {
-  const CommandBox({super.key, required this.fastPath, required this.onDone});
+  const CommandBox({super.key, required this.router, required this.onDone});
 
-  final FastPath fastPath;
+  final CommandRouter router;
 
   /// Called after a command ran, since it may have changed the phone.
   final VoidCallback onDone;
@@ -19,6 +19,7 @@ class _CommandBoxState extends State<CommandBox> {
   final _input = TextEditingController();
   String? _reply;
   int? _milliseconds;
+  bool _isBusy = false;
 
   @override
   void dispose() {
@@ -27,15 +28,17 @@ class _CommandBoxState extends State<CommandBox> {
   }
 
   Future<void> _run(String text) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || _isBusy) return;
+    setState(() => _isBusy = true);
     final watch = Stopwatch()..start();
-    final reply = await widget.fastPath.handle(text);
+    final reply = await widget.router.handle(text);
     final elapsed = watch.elapsedMilliseconds;
     if (!mounted) return;
-    if (reply?.ok ?? false) _input.clear();
+    if (reply.ok) _input.clear();
     setState(() {
-      _reply = reply?.text ?? cannotDoOffline;
+      _reply = reply.text;
       _milliseconds = elapsed;
+      _isBusy = false;
     });
     widget.onDone();
   }
@@ -61,7 +64,9 @@ class _CommandBoxState extends State<CommandBox> {
           ),
         ),
       ),
-      if (_reply case final reply?)
+      if (_isBusy)
+        const LinearProgressIndicator()
+      else if (_reply case final reply?)
         ListTile(
           leading: const Icon(Icons.chat_bubble_outline),
           title: Text(reply),

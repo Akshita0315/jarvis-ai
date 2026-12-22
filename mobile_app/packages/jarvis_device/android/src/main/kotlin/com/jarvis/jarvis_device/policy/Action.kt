@@ -36,6 +36,9 @@ internal sealed interface Action {
     /** Exactly what will happen, for the confirmation and for dry runs. */
     val description: String
 
+    /** [description] as it is read out, where that has to sound different. */
+    val spoken: String get() = description
+
     /** What the user says after "yes" to confirm it. */
     val verb: String get() = "confirm"
 
@@ -47,6 +50,12 @@ internal sealed interface Action {
 
     /** Sends its text to another company, so it could be used to leak data. */
     val leavesPhone: Boolean get() = false
+
+    /** Shows private data or controls the screen, so not on a locked phone. */
+    val needsUnlock: Boolean get() = false
+
+    /** Its result holds text by other people, which may be hostile. */
+    val readsOutsideText: Boolean get() = false
 }
 
 internal data class SetFlashlight(val on: Boolean) : Action {

@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.BatteryManager
 import android.os.Build
 import com.jarvis.jarvis_device.policy.App
+import com.jarvis.jarvis_device.policy.CalendarAccess
+import com.jarvis.jarvis_device.policy.ContactAccess
 import com.jarvis.jarvis_device.policy.Day
 import com.jarvis.jarvis_device.policy.MediaKey
 import com.jarvis.jarvis_device.policy.Panel
@@ -16,7 +18,9 @@ internal class AndroidPhone(
     private val context: Context,
     private val launcher: Launcher,
     private val brightness: Brightness,
-) : PhoneControls {
+) : PhoneControls,
+    ContactAccess by ContactsAndCalls(context, launcher),
+    CalendarAccess by PhoneCalendar(context) {
     private val flashlight = Flashlight(context)
     private val sound = Sound(context)
     private val reminders = Reminders(context)

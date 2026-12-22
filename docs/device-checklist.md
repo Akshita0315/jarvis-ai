@@ -28,7 +28,7 @@ Type each command in the Command box. Note the time shown under each reply; the 
 - [ ] `set an alarm for 6 am every weekday`, `set a timer for 1 minute`: both appear in the clock app. Delete the alarm.
 - [ ] `remind me in 2 minutes to stretch`, then close the app: the notification arrives on time. Repeat with a restart in between.
 - [ ] `search for red pandas`, `navigate to India Gate`, `open example.com`.
-- [ ] `write a poem`: says it cannot do that offline yet.
+- [ ] `write a poem`, before connecting the PC: says to connect it.
 - [ ] Airplane mode: everything except search, maps and websites still works.
 
 ## Voice
@@ -49,6 +49,28 @@ Turn on **Listen for "Hey JARVIS"** in the app.
 - [ ] Restart the phone: a notification asks you to tap it. After the tap it listens again.
 - [ ] Turn aeroplane mode on: everything above still works.
 - [ ] Battery: charge fully, listen for 8 hours with the screen mostly off, and compare with a day without listening.
+
+## Milestone (d): Claude, calls, messages and calendar
+
+First connect the phone (see "Phone API" in `CLAUDE.md`) and allow Contacts, Phone, SMS and Calendar. Use a friend's number that you may test with.
+
+- [ ] "Hey JARVIS, what is the capital of Japan?": answered aloud. Note the time until it starts speaking; the target is 1.5-4 seconds.
+- [ ] "What's the weather in Agra?", then "and in Delhi?".
+- [ ] "Call <contact>": the question gives name and number digit by digit. Say "no". Again, and say "yes, call".
+- [ ] A first name that two contacts share: JARVIS names both and calls neither.
+- [ ] "Text <contact> saying this is a test", then "yes, send": it arrives once. Repeat in aeroplane mode: a "Message not sent" notification appears and nothing is sent later.
+- [ ] "WhatsApp <contact> saying this is a test", then "yes, write": WhatsApp opens with the text, unsent.
+- [ ] "Message <contact> I'm running late and set an alarm for 7 pm": both happen, with one question for the message.
+- [ ] "What's on my calendar tomorrow?", "add lunch with Asha tomorrow at 1", "move it to 2".
+- [ ] "Remember that I like tea", "yes, save". Later: "What do I like to drink?".
+- [ ] "Call 112" with the phone locked: only the dialler opens. **Do not press call.**
+- [ ] Lock the phone: "what's on my calendar" and "text <contact> ..." ask you to unlock first.
+- [ ] "Tell <contact> my OTP is 482913": refused, and nothing appears in the backend's window.
+- [ ] Type a message command in the app: refused, because it needs your voice.
+- [ ] Say "Jarvis stop", or press Stop, while Claude is working: nothing more happens.
+- [ ] Stop the backend: "I cannot reach your PC". Offline phrases still work.
+- [ ] `python -m backend.phone.devices revoke <id>`: the phone says it must be connected again.
+- [ ] Turn "Keep command history" off, ask something, and check that `messages` in MongoDB did not grow.
 
 ## Guardrails
 

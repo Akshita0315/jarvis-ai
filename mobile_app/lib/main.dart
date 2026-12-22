@@ -3,8 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'home_page.dart';
 import 'router/command_matcher.dart';
+import 'router/command_router.dart';
 import 'router/fast_path.dart';
 import 'setup_item.dart';
+import 'smart/backend_client.dart';
+import 'smart/connection.dart';
+import 'smart/smart_path.dart';
 import 'tools/tool_catalog.dart';
 import 'tools/tool_executor.dart';
 import 'voice.dart';
@@ -12,15 +16,34 @@ import 'voice.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = JarvisDeviceApi();
-  final catalog = await ToolCatalog.load();
+  final connections = ConnectionStore(device);
+  final client = BackendClient(connections);
   final executor = ToolExecutor(device);
   runApp(
     JarvisApp(
-      device: device,
-      executor: executor,
-      fastPath: FastPath(await CommandMatcher.load(catalog), executor),
-      setup: setupItems(device),
+      home: HomePage(
+        device: device,
+        executor: executor,
+        router: await _router(device, connections, client),
+        connections: connections,
+        client: client,
+        setup: setupItems(device),
+      ),
     ),
+  );
+}
+
+Future<CommandRouter> _router(
+  JarvisDeviceApi device,
+  ConnectionStore connections,
+  BackendClient client,
+) async {
+  final executor = ToolExecutor(device);
+  final matcher = await CommandMatcher.load(await ToolCatalog.load());
+  return CommandRouter(
+    executor,
+    FastPath(matcher, executor),
+    SmartPath(device, executor, connections, client),
   );
 }
 
@@ -28,24 +51,16 @@ Future<void> main() async {
 @pragma('vm:entry-point')
 Future<void> voiceMain() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final matcher = await CommandMatcher.load(await ToolCatalog.load());
-  final executor = ToolExecutor(JarvisDeviceApi());
-  VoiceCommands.setUp(SpokenCommands(FastPath(matcher, executor)));
+  final device = JarvisDeviceApi();
+  final connections = ConnectionStore(device);
+  final router = await _router(device, connections, BackendClient(connections));
+  VoiceCommands.setUp(SpokenCommands(device, router));
 }
 
 class JarvisApp extends StatelessWidget {
-  const JarvisApp({
-    super.key,
-    required this.device,
-    required this.executor,
-    required this.fastPath,
-    required this.setup,
-  });
+  const JarvisApp({super.key, required this.home});
 
-  final JarvisDeviceApi device;
-  final ToolExecutor executor;
-  final FastPath fastPath;
-  final List<SetupItem> setup;
+  final Widget home;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -55,11 +70,6 @@ class JarvisApp extends StatelessWidget {
       colorSchemeSeed: Colors.cyan,
       brightness: Brightness.dark,
     ),
-    home: HomePage(
-      device: device,
-      executor: executor,
-      fastPath: fastPath,
-      setup: setup,
-    ),
+    home: home,
   );
 }

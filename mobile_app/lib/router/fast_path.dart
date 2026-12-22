@@ -1,12 +1,6 @@
 import '../tools/tool_executor.dart';
 import 'command_matcher.dart';
 
-/// Said when no phrase matches, until the smart path arrives in milestone (d).
-const cannotDoOffline = 'I cannot do that offline yet.';
-
-/// What to tell the user after a command.
-typedef Reply = ({String text, bool ok});
-
 /// Runs a command on the phone, with no network, when a phrase matches.
 class FastPath {
   FastPath(this._matcher, this._executor);
@@ -14,25 +8,26 @@ class FastPath {
   final CommandMatcher _matcher;
   final ToolExecutor _executor;
 
-  /// Runs a typed command. Null when it needs the smart path.
-  Future<Reply?> handle(String text) async {
-    // First, so that "Jarvis stop" works even though no phrase matches it.
-    final session = await _executor.begin(text);
-    if (session == null) {
-      return (text: 'JARVIS is stopped. Turn it on in Safety.', ok: false);
-    }
-    return run(session, text);
-  }
-
-  /// Runs a command whose session has already started.
-  Future<Reply?> run(String session, String text) async {
+  /// Null when no phrase matches. [code] says why it did not work.
+  Future<({String text, bool ok, String? code})?> run(
+    String session,
+    String text,
+  ) async {
     final call = _matcher.match(text);
     if (call == null) return null;
 
     return switch (await _executor.run(session, call.tool, call.args)) {
-      ToolSuccess(:final data) => (text: describe(call.tool, data), ok: true),
-      ToolDryRun(:final message) => (text: message, ok: true),
-      ToolFailure(:final message) => (text: message, ok: false),
+      ToolSuccess(:final data) => (
+        text: describe(call.tool, data),
+        ok: true,
+        code: null,
+      ),
+      ToolDryRun(:final message) => (text: message, ok: true, code: null),
+      ToolFailure(:final code, :final message) => (
+        text: message,
+        ok: false,
+        code: code,
+      ),
     };
   }
 }
@@ -62,6 +57,13 @@ String describe(String tool, Map<String, Object?> data) => switch (tool) {
   'web_search' => 'Searching for ${data['query']}.',
   'open_url' => 'Opening ${Uri.parse(data['url']! as String).host}.',
   'navigate_to' => 'Directions to ${data['destination']}.',
+  'get_time' => _now(DateTime.parse(data['time']! as String)),
+  'place_call' =>
+    data['only_opened_dialler'] == true
+        ? 'The number is ready in your phone app. Press call there.'
+        : 'Calling ${data['to']}.',
+  'send_sms' => 'Sending your message to ${data['to']}.',
+  'send_chat_message' => 'It is ready in WhatsApp. Press send there.',
   _ => 'Done.',
 };
 
@@ -98,6 +100,26 @@ String _onOff(Object? on) => on == true ? 'on' : 'off';
 String _time(int hour, int minute) =>
     '${hour % 12 == 0 ? 12 : hour % 12}'
     ':${minute.toString().padLeft(2, '0')} ${hour < 12 ? 'AM' : 'PM'}';
+
+String _now(DateTime now) =>
+    'It is ${_time(now.hour, now.minute)} on '
+    '${_dayNames.values.elementAt(now.weekday - 1)}, '
+    '${now.day} ${_months[now.month - 1]}.';
+
+const _months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 String _repeat(List<Object?>? days) {
   if (days == null || days.isEmpty) return '';
