@@ -49,6 +49,9 @@ class SmartRequest {
   String? problem;
 }
 
+/// Access that the user turns on in Android's settings, not in a prompt.
+enum SpecialAccess { brightness, screen }
+
 @HostApi()
 abstract class JarvisDeviceApi {
   /// Starts a command typed or tapped in the app and returns its session. Null
@@ -75,8 +78,8 @@ abstract class JarvisDeviceApi {
   /// Opens the native screen with the kill switch, dry run, apps and log.
   void openSafety();
 
-  bool canSetBrightness();
-  void openBrightnessPermission();
+  bool hasAccess(SpecialAccess access);
+  void openAccessSettings(SpecialAccess access);
 
   /// Call whenever the app comes to the front: shows the notification with the
   /// Stop button, and starts listening if the user wants that.

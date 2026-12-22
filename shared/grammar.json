@@ -3,6 +3,7 @@
   "ignore_before": ["hey jarvis", "ok jarvis", "jarvis", "please", "can you", "could you", "will you"],
   "ignore_after": ["please", "for me", "now", "jarvis"],
   "choices": {
+    "direction": {"up": ["up"], "down": ["down"], "left": ["left"], "right": ["right"]},
     "on_off": {"true": ["on"], "false": ["off"]},
     "stream": {
       "ring": ["ringtone", "ringer", "ring", "notification"],
@@ -59,6 +60,16 @@
     {"tool": "set_alarm", "phrases": ["(?:set|create|add|put)(?: an?| my)? alarm (?:for |at )?{alarm:alarm}", "wake me(?: up)? (?:at )?{alarm:alarm}", "alarm (?:for |at ){alarm:alarm}"]},
     {"tool": "set_timer", "phrases": ["(?:set|start|create)(?: a| the)? timer (?:for |of )?{seconds:duration}", "(?:set|start|create)(?: a)? {seconds:duration} timer", "timer (?:for )?{seconds:duration}", "{seconds:duration} timer"]},
     {"tool": "set_reminder", "phrases": ["remind me {at:when} (?:to|that|about) {text:name}", "remind me (?:to |that |about ){text:name} {at:when}", "(?:set|create|add)(?: a)? reminder {at:when} (?:to|for|about) {text:name}", "(?:set|create|add)(?: a)? reminder (?:to|for|about) {text:name} {at:when}"]},
+
+    {"tool": "global_action", "args": {"action": "back"}, "phrases": ["go back", "(?:press )?back"]},
+    {"tool": "global_action", "args": {"action": "home"}, "phrases": ["(?:go |go to |show )?(?:the )?home(?: screen)?"]},
+    {"tool": "global_action", "args": {"action": "recents"}, "phrases": ["(?:show|open)(?: the| my)? recent(?:s| apps)", "switch apps"]},
+    {"tool": "global_action", "args": {"action": "notifications"}, "phrases": ["(?:show|open|pull down)(?: the| my)? notifications?(?: panel| shade| bar)?"]},
+    {"tool": "global_action", "args": {"action": "quick_settings"}, "phrases": ["(?:show|open|pull down)(?: the)? quick settings"]},
+    {"tool": "global_action", "args": {"action": "lock_screen"}, "phrases": ["lock(?: the| my)? (?:phone|screen)"]},
+    {"tool": "scroll", "args": {"direction": "down"}, "phrases": ["scroll"]},
+    {"tool": "scroll", "phrases": ["scroll {direction:direction}"]},
+    {"tool": "take_screenshot", "phrases": ["(?:take |capture )?(?:a )?screen ?shot"]},
 
     {"tool": "open_settings_panel", "phrases": ["(?:open|show|go to)(?: the| my)? {panel:panel} (?:settings|setting|panel)", "(?:turn|switch) (?:on|off)(?: the| my)? {panel:panel}", "(?:turn|switch)(?: the| my)? {panel:panel} (?:on|off)"]},
     {"tool": "open_settings_panel", "args": {"panel": "wifi"}, "phrases": ["(?:open|show)(?: the| my)? (?:wi-fi|wifi|wi fi)"]},

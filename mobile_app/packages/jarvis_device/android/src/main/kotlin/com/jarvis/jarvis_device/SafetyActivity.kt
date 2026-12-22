@@ -61,7 +61,10 @@ class SafetyActivity : Activity() {
             button("Turn dry run on") { store.dryRun = true; showControls() }
         }
 
-        text("JARVIS only opens apps you choose. Payment, bank and password apps are never opened.")
+        text(
+            "JARVIS only opens, reads and uses apps you choose. " +
+                "Payment, bank and password apps are always left alone.",
+        )
         button("Choose apps") { chooseApps() }
 
         text("See how JARVIS asks before it sends or calls. Nothing is sent.")
@@ -100,7 +103,7 @@ class SafetyActivity : Activity() {
                 },
             )
         }
-        showDialog("Apps JARVIS may open", list)
+        showDialog("Apps JARVIS may use", list)
     }
 
     private fun showLog() {

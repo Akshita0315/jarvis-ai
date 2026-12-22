@@ -27,8 +27,8 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 | Tier | Rule | Tools |
 |---|---|---|
 | 0 | Read only, no question | `get_device_status`, `open_app`, `find_contact`*, `list_calendar_events`*, `search_memories`*, `get_time`, `get_weather` (now); `list_notifications`*, `get_now_playing` (f) |
-| 1 | Reversible, no question | `set_flashlight`, `set_volume`, `set_brightness`, `set_do_not_disturb`, `media_control`, `set_alarm`, `set_timer`, `set_reminder`, `open_settings_panel`, `web_search`, `navigate_to` (now); `read_screen`*, `scroll`*, `wait_for_element`*, `take_screenshot`*, `global_action` (e); `open_notification`* (f) |
-| 2 | A yes every time, phone unlocked | `open_url`, `place_call`, `send_sms`, `send_chat_message`, `create_calendar_event`, `update_calendar_event`, `save_memory` (now); `tap_element`, `type_text` (e); `reply_to_notification`, `dismiss_notifications`, `share_file` (f) |
+| 1 | Reversible, no question | `set_flashlight`, `set_volume`, `set_brightness`, `set_do_not_disturb`, `media_control`, `set_alarm`, `set_timer`, `set_reminder`, `open_settings_panel`, `web_search`, `navigate_to`, `read_screen`*, `scroll`*, `wait_for_element`*, `take_screenshot`*, `global_action` (now); `open_notification`* (f) |
+| 2 | A yes every time, phone unlocked | `open_url`, `place_call`, `send_sms`, `send_chat_message`, `create_calendar_event`, `update_calendar_event`, `save_memory`, `tap_element`, `type_text` (now); `reply_to_notification`, `dismiss_notifications`, `share_file` (f) |
 | 3 | Forbidden: no such action exists | Factory reset, installing or removing apps, permissions, screen lock, device admin, developer options, payments, deleting files, photos, contacts, messages or events, accounts, passwords, loosening these rules |
 
 \* Also needs the phone unlocked, because it shows private data or controls the screen.
@@ -43,6 +43,17 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 - Commands typed in the app are limited to Tier 0 and 1.
 - **Not possible, so there is no tool:** switching Wi-Fi, Bluetooth or the hotspot, and posting to social media.
 
+## Screen control
+
+It runs as an Android accessibility service that asks for no events, so it learns nothing in the background. It acts only inside a live command.
+
+- Only in apps ticked in Safety and never in protected ones. This is checked before anything is read.
+- Refused as a whole: windows that Android protects (or will not tell about), and screens that mention a UPI PIN, CVV, card number or similar.
+- When any text on the screen is about a code, every number that could be part of it is hidden, even single digits in separate boxes.
+- `tap_element` and `type_text` accept only an element that was shown in the same command. Right before acting, JARVIS checks again that the app, the window and the element are the same.
+- Never pressed: buttons without a label, buttons about paying, deleting, installing, permissions or signing in, and "OK" below such a question. Sending, posting, sharing and calling from the screen is left to the user, because the question could not show what would be sent.
+- Never filled in: password, code, account, amount and user name fields. Text that looks like a code is refused.
+
 ## Rules
 
 | Rule | Now | Later |
@@ -51,8 +62,8 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 | Locked phone | Tier 2 needs Android's own unlock first | |
 | Limits | 3 confirmed actions a minute. 3 failures in 5 minutes lock Tier 2 for 10 minutes, across restarts | |
 | Kill switch | Notification button, app button, typed "Jarvis stop", or "Hey JARVIS, stop". It also turns the microphone off. Turning it back on needs fingerprint or PIN | "Jarvis stop" without "Hey" needs a wake word model of its own |
-| Codes and passwords | An action containing one is refused | (e), (f) hidden from screen and notification text before anything else sees it |
-| Protected apps | Never opened: payment, bank, wallet, password and authenticator apps, any app that opens UPI links (except WhatsApp), Settings, Play Store | (e), (f) never read or tapped |
+| Codes and passwords | An action containing one is refused. They are hidden from screen text before anything else sees it | (f) the same for notifications |
+| Protected apps | Never opened: payment, bank, wallet, password and authenticator apps, any app that opens UPI links (except WhatsApp), Settings, Play Store, JARVIS itself. Never read, pressed, filled in or scrolled either | (f) notifications never read |
 | Activity log | Every action, tier, confirmation and result. On the phone only, not backed up, never the user's own words | |
 | Dry run | Runs every check and says what would happen | |
 | Crash | Open questions are dropped. An interrupted action is marked "unknown" and never repeated | |
@@ -64,6 +75,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 ## Limits of this design
 
 - Finding codes and passwords uses patterns. Unclear cases are hidden or refused, but an unusual format can slip through, and a harmless request may be refused.
-- Android offers no direct way to ask whether a screen is protected. (e) will test this with a screenshot attempt, which needs Android 14 and a check on the real phone.
+- Android offers no direct way to ask whether a screen is protected. JARVIS asks for a picture of the window, which Android refuses for protected ones, and throws the picture away unseen. This needs Android 14 and a check on the real phone.
+- Whether a button is harmless is judged by its English label and internal name. A button with a misleading label could still be pressed, but only after the user has heard the label and said yes.
 - A good recording can fool voice matching, so it is only an extra check.
 - Flutter and the engine share one app. The engine protects against wrong or manipulated proposals, not against malicious code inside the app, a rooted phone or someone with USB debugging access.

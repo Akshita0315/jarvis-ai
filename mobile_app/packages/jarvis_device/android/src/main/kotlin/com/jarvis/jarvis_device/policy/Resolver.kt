@@ -23,6 +23,15 @@ internal class Resolver(
             if (!it.end.isAfter(it.start)) throw badTimes()
         }
         is UpdateCalendarEvent -> resolveUpdate(action, session)
+        // Refused before the user is asked, and checked again before acting.
+        is TapElement -> action.copy(
+            target = seen(action.elementId, session)
+                .also { ScreenRules.checkTap(it.element, it.screen) },
+        )
+        is TypeText -> action.copy(
+            target = seen(action.elementId, session)
+                .also { ScreenRules.checkType(it.element, action.text) },
+        )
         else -> action
     }
 
@@ -77,6 +86,9 @@ internal class Resolver(
 
     private fun isEmergency(number: String) =
         number in People.EMERGENCY || contacts.isEmergencyNumber(number)
+
+    private fun seen(id: String, session: CommandSession) = session.item<SeenElement>(id)
+        ?: throw ToolError("not_found", "I need to read the screen again first.")
 
     // Calendar
 

@@ -9,12 +9,15 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import com.jarvis.jarvis_device.policy.Resolver
 import com.jarvis.jarvis_device.policy.SafetyStore
+import com.jarvis.jarvis_device.policy.ScreenControl
 import com.jarvis.jarvis_device.voice.ListeningService
 import com.jarvis.jarvis_device.voice.VoiceLoop
 import com.jarvis.jarvis_device.voice.isPlayingAloud
@@ -39,7 +42,12 @@ internal class Safety private constructor(private val context: Context) {
         store, log,
         resolver = Resolver(apps, phone, isLocked),
         confirmer = ScreenConfirmer(context),
-        runner = ActionRunner(phone),
+        runner = ActionRunner(
+            phone,
+            ScreenControl(apps, AndroidScreen(context), { store.stopped }) { delay, step ->
+                Handler(Looper.getMainLooper()).postDelayed(step, delay)
+            },
+        ),
         isLocked = isLocked,
         uptime = SystemClock::elapsedRealtime,
         clock = System::currentTimeMillis,

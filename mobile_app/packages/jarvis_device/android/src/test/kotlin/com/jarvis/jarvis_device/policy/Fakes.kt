@@ -96,12 +96,47 @@ internal class FakePhone : PhoneControls {
     ) = record("change ${event.id} $title $start $end $location")
 }
 
+/** A screen in WhatsApp, until a test changes it. */
+internal class FakeScreen : ScreenAccess {
+    val calls = mutableListOf<String>()
+    var app: App? = App("WhatsApp", "com.whatsapp")
+    var elements = listOf<ScreenElement>()
+    var secure: Boolean? = false
+    var answers = true
+    var works = true
+    var reads = 0
+
+    private fun record(call: String): Boolean {
+        if (works) calls += call
+        return works
+    }
+
+    override fun currentApp() = app
+    override fun read(): Screen {
+        reads++
+        return Screen(app!!, 0, elements)
+    }
+
+    override fun isSecure(window: Int, done: (Boolean?) -> Unit) {
+        if (answers) done(secure)
+    }
+
+    /** [ScreenElement.handle] says which element it is, as Android's node does. */
+    override fun refresh(element: ScreenElement) = elements.find { it.handle == element.handle }
+    override fun tap(element: ScreenElement) = record("tap ${element.label}")
+    override fun type(element: ScreenElement, text: String) = record("type ${element.label}: $text")
+    override fun scroll(direction: Direction) = record("scroll ${direction.name}")
+    override fun takeScreenshot() = record("screenshot")
+    override fun press(key: GlobalKey) = record("press ${key.name}")
+}
+
 /** A phone, its engine, and shortcuts to talk to it. */
 internal class Bench(
     val store: FakeStore = FakeStore(),
     val log: FakeLog = FakeLog(),
 ) : Confirmer {
     val phone = FakePhone()
+    val screen = FakeScreen()
     val asked = mutableListOf<Confirmation>()
     val replies = mutableListOf<Reply>()
     var dismissed = 0
@@ -118,11 +153,28 @@ internal class Bench(
         App("ShopEasy", "com.example.shop"), App("Camera", "com.example.camera"),
     )
 
+    private val waiting = mutableListOf<Pair<Long, () -> Unit>>()
+
+    /** Lets time pass until nothing is waiting. [meanwhile] runs before each step. */
+    fun runLater(meanwhile: () -> Unit = {}) {
+        while (waiting.isNotEmpty()) {
+            val next = waiting.minBy { it.first }
+            waiting -= next
+            time = maxOf(time, next.first)
+            meanwhile()
+            next.second()
+        }
+    }
+
     val engine = PolicyEngine(
         store, log, Resolver(gate(), phone) { locked },
-        this, ActionRunner(phone) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
+        this, ActionRunner(phone, screenControl()) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
         { onStopped() },
     )
+
+    private fun screenControl() = ScreenControl(gate(), screen, { store.stopped }) { delay, step ->
+        waiting += time + delay to step
+    }
 
     private fun gate() =
         AppGate(store, { installed }, { setOf("com.whatsapp", "com.example.shop") })

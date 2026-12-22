@@ -68,7 +68,13 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
   SetupItem(
     'Modify system settings',
     'Change the screen brightness',
-    device.canSetBrightness,
-    device.openBrightnessPermission,
+    () => device.hasAccess(SpecialAccess.brightness),
+    () => device.openAccessSettings(SpecialAccess.brightness),
+  ),
+  SetupItem(
+    'Screen control',
+    'Read and use the screen, in apps you chose in Safety',
+    () => device.hasAccess(SpecialAccess.screen),
+    () => device.openAccessSettings(SpecialAccess.screen),
   ),
 ];

@@ -37,6 +37,10 @@ class ToolsTest {
         "update_calendar_event" to """{"event_id":"id1","title":"x"}""",
         "save_memory" to """{"content":"x"}""",
         "search_memories" to """{"query":"x"}""",
+        "read_screen" to "{}",
+        "tap_element" to """{"element_id":"id1"}""",
+        "type_text" to """{"element_id":"id1","text":"x"}""",
+        "wait_for_element" to """{"text":"x","seconds":2}""",
     )
 
     @Test fun `every tool has the catalog's tier`() {
@@ -52,7 +56,7 @@ class ToolsTest {
 
     @Test fun `the engine knows exactly the finished phone tools`() {
         val finished = catalog.values.filter {
-            it.has("tier") && it.getString("milestone") in "abd"
+            it.has("tier") && it.getString("milestone") in "abde"
         }
         assertEquals(finished.map { it.getString("name") }.toSet(), Tools.names)
     }
@@ -74,6 +78,8 @@ class ToolsTest {
             "open_app" to """{"name":"  "}""", "open_settings_panel" to """{"panel":"apps"}""",
             "web_search" to """{"query":"${"a".repeat(501)}"}""",
             "send_sms" to """{"to":"mom"}""",
+            "global_action" to """{"action":"power_dialog"}""",
+            "wait_for_element" to """{"text":"x","seconds":11}""",
             "list_calendar_events" to """{"start":"2026-12-22","end":"2026-12-21"}""",
             "list_calendar_events" to """{"start":"2026-01-01","end":"2026-12-31"}""",
         )) {
@@ -86,7 +92,8 @@ class ToolsTest {
 
     @Test fun `actions reach the phone with the right values`() {
         val phone = FakePhone()
-        val runner = ActionRunner(phone) { Bench.NOW }
+        val screen = ScreenControl(AppGate(FakeStore(), { listOf() }, { setOf() }), FakeScreen(), { false }) { _, _ -> }
+        val runner = ActionRunner(phone, screen) { Bench.NOW }
         val session = CommandSession("", Origin.VOICE, "", 0)
         fun run(tool: String, arguments: String): Map<String, Any?> {
             var result: Result<Map<String, Any?>>? = null
@@ -128,6 +135,12 @@ class ToolsTest {
         }
     }
 
+    @Test fun `the screen service hears nothing in the background`() {
+        val settings = File("src/main/res/xml/screen_service.xml").readText()
+        assertFalse("accessibilityEventTypes" in settings)
+        assertFalse("canPerformGestures" in settings)
+    }
+
     /** Catches a shortcut around the engine being added later. */
     @Test fun `only the engine can reach the phone`() {
         val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
@@ -140,6 +153,12 @@ class ToolsTest {
         }
         assertEquals(setOf("ActionRunner.kt", "Safety.kt"), usedIn("ActionRunner("))
         assertEquals(setOf("PolicyEngine.kt"), usedIn("runner.run("))
+        assertEquals(setOf("ScreenService.kt", "Safety.kt"), usedIn("AndroidScreen("))
+        assertEquals(setOf("ScreenControl.kt", "Safety.kt"), usedIn("ScreenControl("))
+        assertEquals(setOf("ActionRunner.kt"), usedIn("screen.run("))
+        for (use in listOf("performAction(", "performGlobalAction(", "rootInActiveWindow")) {
+            assertEquals(setOf("ScreenService.kt"), usedIn(use))
+        }
         assertEquals(setOf("PolicyEngine.kt", "ConfirmActivity.kt"), usedIn("answer("))
         assertEquals(setOf("PolicyEngine.kt", "VoiceLoop.kt"), usedIn("answerSpoken("))
         assertEquals(setOf("PolicyEngine.kt", "VoiceLoop.kt"), usedIn("Origin.VOICE"))

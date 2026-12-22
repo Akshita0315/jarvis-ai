@@ -24,6 +24,22 @@ internal object Sensitive {
         return if (words <= 4) CODE.replace(hidden, HIDDEN) else hidden
     }
 
+    /** Whether [text] is about a code or password. */
+    fun mentionsCode(text: String) =
+        HARMLESS.replace(normal(text), " ").let { KEYWORD.containsMatchIn(it) || NAMED.containsMatchIn(it) }
+
+    /**
+     * For text on a screen that is about a code, which may be split over
+     * several boxes. Hides every number that could be part of one.
+     */
+    fun redactNearCode(text: String): String {
+        var result = hide(normal(text))
+        for (pattern in listOf(CODE, MIXED_CODE, SPOKEN_CODE, FEW_DIGITS)) {
+            result = pattern.replace(result, HIDDEN)
+        }
+        return result
+    }
+
     private fun hide(text: String): String {
         var result = SECRET.replace(text) { "${it.groupValues[1]} $HIDDEN" }
         result = ACCOUNT.replace(result) { "${it.groupValues[1]}$HIDDEN" }
@@ -70,6 +86,11 @@ internal object Sensitive {
 
     /** 4 to 8 digits in any script, possibly split up: 123 456, 12-34, 1*2*3*4. */
     private val CODE = Regex("$START\\p{Nd}(?:[^\\p{L}\\p{N}]{0,2}\\p{Nd}){3,7}$END")
+
+    /** A box with one or a few digits of a code, and nothing else. */
+    private val FEW_DIGITS = Regex("^[^\\p{L}\\p{N}]*(?:\\p{Nd}[^\\p{L}\\p{N}]*){1,8}$")
+
+    private val NAMED = regex("${START}pass\\s?(?:word|phrase)s?$END")
 
     /** Letters and digits together, such as X7K9P2 or OTP482913. */
     private val MIXED_CODE = regex("$START(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{4,12}$END")

@@ -210,6 +210,20 @@ enum class PolicyStatus(val raw: Int) {
   }
 }
 
+/** Access that the user turns on in Android's settings, not in a prompt. */
+enum class SpecialAccess(val raw: Int) {
+  BRIGHTNESS(0),
+  SCREEN(1);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): SpecialAccess? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PolicyResult (
   val status: PolicyStatus,
@@ -322,11 +336,16 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          SpecialAccess.ofRaw(it.toInt())
+        }
+      }
+      131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PolicyResult.fromList(it)
         }
       }
-      131.toByte() -> {
+      132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SmartRequest.fromList(it)
         }
@@ -340,12 +359,16 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is PolicyResult -> {
+      is SpecialAccess -> {
         stream.write(130)
+        writeValue(stream, value.raw.toLong())
+      }
+      is PolicyResult -> {
+        stream.write(131)
         writeValue(stream, value.toList())
       }
       is SmartRequest -> {
-        stream.write(131)
+        stream.write(132)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -376,8 +399,8 @@ interface JarvisDeviceApi {
   fun stopEverything()
   /** Opens the native screen with the kill switch, dry run, apps and log. */
   fun openSafety()
-  fun canSetBrightness(): Boolean
-  fun openBrightnessPermission()
+  fun hasAccess(access: SpecialAccess): Boolean
+  fun openAccessSettings(access: SpecialAccess)
   /**
    * Call whenever the app comes to the front: shows the notification with the
    * Stop button, and starts listening if the user wants that.
@@ -538,11 +561,13 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.canSetBrightness$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.hasAccess$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val accessArg = args[0] as SpecialAccess
             val wrapped: List<Any?> = try {
-              listOf(api.canSetBrightness())
+              listOf(api.hasAccess(accessArg))
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
             }
@@ -553,11 +578,13 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openBrightnessPermission$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openAccessSettings$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val accessArg = args[0] as SpecialAccess
             val wrapped: List<Any?> = try {
-              api.openBrightnessPermission()
+              api.openAccessSettings(accessArg)
               listOf(null)
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)

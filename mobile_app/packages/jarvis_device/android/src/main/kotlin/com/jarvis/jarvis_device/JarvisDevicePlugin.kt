@@ -1,6 +1,8 @@
 package com.jarvis.jarvis_device
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import com.jarvis.jarvis_device.policy.Origin
 import com.jarvis.jarvis_device.policy.Status
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -55,8 +57,19 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
 
     override fun stopEverything() = safety.engine.stop()
     override fun openSafety() = context.startActivity(SafetyActivity.intent(context))
-    override fun canSetBrightness() = safety.brightness.isAllowed
-    override fun openBrightnessPermission() = safety.brightness.openPermission()
+    override fun hasAccess(access: SpecialAccess) = when (access) {
+        SpecialAccess.BRIGHTNESS -> safety.brightness.isAllowed
+        SpecialAccess.SCREEN -> ScreenService.current != null
+    }
+
+    override fun openAccessSettings(access: SpecialAccess) = when (access) {
+        SpecialAccess.BRIGHTNESS -> safety.brightness.openPermission()
+        SpecialAccess.SCREEN -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    }
+
+    private fun openSettings(screen: String) =
+        context.startActivity(Intent(screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
     override fun appOpened() = safety.appOpened()
     override fun isListening() = safety.isListening
     override fun setListening(on: Boolean) = safety.setListening(on)

@@ -7,4 +7,5 @@ export 'src/device_api.g.dart'
         PolicyResult,
         PolicyStatus,
         SmartRequest,
+        SpecialAccess,
         VoiceCommands;

@@ -8,12 +8,16 @@ import java.time.format.DateTimeFormatter
 /** Carries out actions. Only [PolicyEngine] may call it. */
 internal class ActionRunner(
     private val phone: PhoneControls,
+    private val screen: ScreenControl,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
     /** Reports what happened, under the names the app uses to word its reply. */
     fun run(
         action: Action, session: CommandSession, done: (Result<Map<String, Any?>>) -> Unit,
-    ) = done(runCatching { runNow(action, session) })
+    ) = when (action) {
+        is ScreenAction -> screen.run(action, session, done)
+        else -> done(runCatching { runNow(action, session) })
+    }
 
     private fun runNow(action: Action, session: CommandSession): Map<String, Any?> = when (action) {
         is SetFlashlight -> {
@@ -138,6 +142,7 @@ internal class ActionRunner(
         }
         // The backend does these, once it gets this answer.
         is GetWeather, is SaveMemory, is SearchMemories -> emptyMap()
+        is ScreenAction -> error("Handled in run")
     }
 
     private fun target(level: Int?, change: Int?, current: () -> Int) =

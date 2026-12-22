@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_service_description">Lets JARVIS read the screen and press buttons while it carries out a command you gave, only in apps you chose in Safety. It never reads anything in between, and it asks before every press.</string>
+</resources>

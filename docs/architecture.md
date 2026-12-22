@@ -2,7 +2,7 @@
 
 Control an Android phone by voice. Common commands run on the phone with no network; everything else goes to the FastAPI backend, where Claude picks tools and the phone runs them.
 
-**Status:** milestones (a) to (d) and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Everything marked (e) or (f) is design, not code. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
+**Status:** milestones (a) to (e) and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Everything marked (f) is design, not code. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
 
 ## Overview
 

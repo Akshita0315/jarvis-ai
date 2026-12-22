@@ -63,6 +63,8 @@ String describe(String tool, Map<String, Object?> data) => switch (tool) {
         ? 'The number is ready in your phone app. Press call there.'
         : 'Calling ${data['to']}.',
   'send_sms' => 'Sending your message to ${data['to']}.',
+  'scroll' => 'Scrolled ${data['direction']}.',
+  'take_screenshot' => 'Screenshot taken.',
   'send_chat_message' => 'It is ready in WhatsApp. Press send there.',
   _ => 'Done.',
 };

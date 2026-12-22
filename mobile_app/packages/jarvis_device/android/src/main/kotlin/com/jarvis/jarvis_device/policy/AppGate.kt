@@ -1,6 +1,6 @@
 package com.jarvis.jarvis_device.policy
 
-/** Decides which apps JARVIS may open: only those the user has ticked. */
+/** Decides which apps JARVIS may open, read or use: only those the user has ticked. */
 internal class AppGate(
     private val store: SafetyStore,
     private val installed: () -> List<App>,
@@ -16,17 +16,26 @@ internal class AppGate(
     fun find(spoken: String): App {
         val app = bestMatch(spoken, installed())
             ?: throw ToolError("app_not_found", "I could not find an app called $spoken.")
-        // Checked again here in case the app changed after it was ticked.
-        if (isProtected(app, handlesPayments())) {
-            throw ToolError("protected_app", "${app.label} is protected, so I do not open it.")
-        }
+        check(app)
+        return app
+    }
+
+    /** Whether JARVIS may open, read or use [app]. Throws when it may not. */
+    fun check(app: App) {
+        // Checked every time, in case the app changed after it was ticked.
+        refuseProtected(app)
         if (app.packageName !in store.allowedApps) {
             throw ToolError(
                 "app_not_allowed",
                 "${app.label} is not on your app list. You can add it in Safety.",
             )
         }
-        return app
+    }
+
+    fun refuseProtected(app: App) {
+        if (isProtected(app, handlesPayments())) {
+            throw ToolError("protected_app", "${app.label} is protected, so I do not use it.")
+        }
     }
 
     companion object {

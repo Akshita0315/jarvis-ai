@@ -10,9 +10,9 @@ import 'package:flutter/services.dart';
 import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 Object? _extractReplyValueOrThrow(
-    List<Object?>? replyList,
-    String channelName, {
-    required bool isNullValid,
+  List<Object?>? replyList,
+  String channelName, {
+  required bool isNullValid,
 }) {
   if (replyList == null) {
     throw PlatformException(
@@ -34,8 +34,11 @@ Object? _extractReplyValueOrThrow(
   return replyList.firstOrNull;
 }
 
-
-List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty = false}) {
+List<Object?> wrapResponse({
+  Object? result,
+  PlatformException? error,
+  bool empty = false,
+}) {
   if (empty) {
     return <Object?>[];
   }
@@ -44,6 +47,7 @@ List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty
   }
   return <Object?>[error.code, error.message, error.details];
 }
+
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) {
     return true;
@@ -56,8 +60,9 @@ bool _deepEquals(Object? a, Object? b) {
   }
   if (a is List && b is List) {
     return a.length == b.length &&
-        a.indexed
-            .every(((int, dynamic) item) => _deepEquals(item.$2, b[item.$1]));
+        a.indexed.every(
+          ((int, dynamic) item) => _deepEquals(item.$2, b[item.$1]),
+        );
   }
   if (a is Map && b is Map) {
     if (a.length != b.length) {
@@ -106,13 +111,10 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
+enum PolicyStatus { done, dryRun, refused, failed }
 
-enum PolicyStatus {
-  done,
-  dryRun,
-  refused,
-  failed;
-}
+/// Access that the user turns on in Android's settings, not in a prompt.
+enum SpecialAccess { brightness, screen }
 
 class PolicyResult {
   PolicyResult({
@@ -132,16 +134,12 @@ class PolicyResult {
   String dataJson;
 
   List<Object?> _toList() {
-    return <Object?>[
-      status,
-      code,
-      message,
-      dataJson,
-    ];
+    return <Object?>[status, code, message, dataJson];
   }
 
   Object encode() {
-    return _toList();  }
+    return _toList();
+  }
 
   static PolicyResult decode(Object result) {
     result as List<Object?>;
@@ -162,7 +160,10 @@ class PolicyResult {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(status, other.status) && _deepEquals(code, other.code) && _deepEquals(message, other.message) && _deepEquals(dataJson, other.dataJson);
+    return _deepEquals(status, other.status) &&
+        _deepEquals(code, other.code) &&
+        _deepEquals(message, other.message) &&
+        _deepEquals(dataJson, other.dataJson);
   }
 
   @override
@@ -194,16 +195,12 @@ class SmartRequest {
   String? problem;
 
   List<Object?> _toList() {
-    return <Object?>[
-      words,
-      tools,
-      locked,
-      problem,
-    ];
+    return <Object?>[words, tools, locked, problem];
   }
 
   Object encode() {
-    return _toList();  }
+    return _toList();
+  }
 
   static SmartRequest decode(Object result) {
     result as List<Object?>;
@@ -224,7 +221,10 @@ class SmartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(locked, other.locked) && _deepEquals(problem, other.problem);
+    return _deepEquals(words, other.words) &&
+        _deepEquals(tools, other.tools) &&
+        _deepEquals(locked, other.locked) &&
+        _deepEquals(problem, other.problem);
   }
 
   @override
@@ -237,7 +237,6 @@ class SmartRequest {
   }
 }
 
-
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -245,14 +244,17 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    }    else if (value is PolicyStatus) {
+    } else if (value is PolicyStatus) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is PolicyResult) {
+    } else if (value is SpecialAccess) {
       buffer.putUint8(130);
-      writeValue(buffer, value.encode());
-    }    else if (value is SmartRequest) {
+      writeValue(buffer, value.index);
+    } else if (value is PolicyResult) {
       buffer.putUint8(131);
+      writeValue(buffer, value.encode());
+    } else if (value is SmartRequest) {
+      buffer.putUint8(132);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -266,8 +268,11 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : PolicyStatus.values[value];
       case 130:
-        return PolicyResult.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SpecialAccess.values[value];
       case 131:
+        return PolicyResult.decode(readValue(buffer)!);
+      case 132:
         return SmartRequest.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -280,98 +285,111 @@ class JarvisDeviceApi {
   /// available for dependency injection. If it is left null, the default
   /// BinaryMessenger will be used which routes to the host platform.
   JarvisDeviceApi({
-      BinaryMessenger? binaryMessenger, 
-      String messageChannelSuffix = '', 
-      })
-      : pigeonVar_binaryMessenger = binaryMessenger,
-        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
 
   final BinaryMessenger? pigeonVar_binaryMessenger;
   static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
 
   final String pigeonVar_messageChannelSuffix;
 
-
   /// Starts a command typed or tapped in the app and returns its session. Null
   /// when JARVIS is stopped, including when [words] are what stopped it.
   Future<String?> beginCommand(String words) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.beginCommand$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.beginCommand$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[words]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[words],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
     return pigeonVar_replyValue as String?;
   }
 
   /// Proposes one tool call. The policy engine decides whether it runs.
-  Future<PolicyResult> submit(String session, String tool, String argumentsJson) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.submit$pigeonVar_messageChannelSuffix';
+  Future<PolicyResult> submit(
+    String session,
+    String tool,
+    String argumentsJson,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.submit$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[session, tool, argumentsJson]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[session, tool, argumentsJson],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: false,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
     return pigeonVar_replyValue! as PolicyResult;
   }
 
   /// Send only what this returns, never the words themselves: it holds back
   /// codes and passwords.
   Future<SmartRequest> forBackend(String session) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forBackend$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forBackend$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[session]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[session],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: false,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
     return pigeonVar_replyValue! as SmartRequest;
   }
 
   /// Speaks part of a reply to a spoken command that is still arriving.
   Future<void> say(String session, String sentence) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.say$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.say$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[session, sentence]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[session, sentence],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// The connection to the PC as JSON, which is stored encrypted.
   Future<String?> readConnection() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readConnection$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readConnection$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -380,33 +398,35 @@ class JarvisDeviceApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
     return pigeonVar_replyValue as String?;
   }
 
   Future<void> saveConnection(String? connection) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveConnection$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveConnection$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[connection]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[connection],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   Future<void> stopEverything() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.stopEverything$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.stopEverything$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -415,16 +435,16 @@ class JarvisDeviceApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// Opens the native screen with the kill switch, dry run, apps and log.
   Future<void> openSafety() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openSafety$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openSafety$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -433,52 +453,56 @@ class JarvisDeviceApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
-  Future<bool> canSetBrightness() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.canSetBrightness$pigeonVar_messageChannelSuffix';
+  Future<bool> hasAccess(SpecialAccess access) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.hasAccess$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[access],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: false,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
     return pigeonVar_replyValue! as bool;
   }
 
-  Future<void> openBrightnessPermission() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openBrightnessPermission$pigeonVar_messageChannelSuffix';
+  Future<void> openAccessSettings(SpecialAccess access) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openAccessSettings$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[access],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// Call whenever the app comes to the front: shows the notification with the
   /// Stop button, and starts listening if the user wants that.
   Future<void> appOpened() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.appOpened$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.appOpened$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -487,16 +511,16 @@ class JarvisDeviceApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// Whether the user wants JARVIS to listen for "Hey JARVIS".
   Future<bool> isListening() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.isListening$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.isListening$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -505,30 +529,31 @@ class JarvisDeviceApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: false,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
     return pigeonVar_replyValue! as bool;
   }
 
   /// Returns why it could not be turned on, or null.
   Future<String?> setListening(bool on) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setListening$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setListening$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[on],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
     return pigeonVar_replyValue as String?;
   }
 }
@@ -540,16 +565,20 @@ abstract class VoiceCommands {
   /// started by native code, because the user said the wake word.
   Future<String> handle(String session, String words);
 
-  static void setUp(VoiceCommands? api, {
-    BinaryMessenger? binaryMessenger, 
+  static void setUp(
+    VoiceCommands? api, {
+    BinaryMessenger? binaryMessenger,
     String messageChannelSuffix = '',
-  }) 
-{
-    messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+  }) {
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty
+        ? '.$messageChannelSuffix'
+        : '';
     {
       final pigeonVar_channel = BasicMessageChannel<Object?>(
-          'dev.flutter.pigeon.jarvis_device.VoiceCommands.handle$messageChannelSuffix', pigeonChannelCodec,
-          binaryMessenger: binaryMessenger);
+        'dev.flutter.pigeon.jarvis_device.VoiceCommands.handle$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
       if (api == null) {
         pigeonVar_channel.setMessageHandler(null);
       } else {
@@ -562,8 +591,10 @@ abstract class VoiceCommands {
             return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
-          }          catch (e) {
-            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
           }
         });
       }

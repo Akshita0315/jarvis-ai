@@ -79,6 +79,13 @@ internal object Tools {
         },
         "save_memory" to { SaveMemory(it.text("content", 1000)) },
         "search_memories" to { SearchMemories(it.text("query", 200)) },
+        "read_screen" to { ReadScreen },
+        "tap_element" to { TapElement(it.text("element_id", 20)) },
+        "type_text" to { TypeText(it.text("element_id", 20), it.text("text", 1000)) },
+        "scroll" to { Scroll(it.choice("direction")) },
+        "wait_for_element" to { WaitForElement(it.text("text", 200), it.int("seconds", 1..10)) },
+        "take_screenshot" to { TakeScreenshot },
+        "global_action" to { GlobalAction(it.choice("action")) },
     )
 
     val names: Set<String> get() = parsers.keys
@@ -86,7 +93,7 @@ internal object Tools {
     /** Tools in the confirm tier. A test compares this with each [Action]. */
     val needYes = setOf(
         "open_url", "place_call", "send_sms", "send_chat_message", "create_calendar_event",
-        "update_calendar_event", "save_memory",
+        "update_calendar_event", "save_memory", "tap_element", "type_text",
     )
 
     fun parse(tool: String, argumentsJson: String): Action {
