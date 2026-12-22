@@ -1,0 +1,168 @@
+# CLAUDE.md
+
+Guidance for Claude Code (and people) working in this repository.
+
+## What this is
+
+JARVIS is a personal voice assistant for Windows. It has three parts:
+
+| Part | Location | State |
+|---|---|---|
+| Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
+| Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
+| Mobile app (Flutter) | `mobile_app/` (not created yet) | Not started |
+
+The backend and voice client are separate processes that talk over HTTP. There is no mobile app yet.
+
+```
+mic -> "Hey JARVIS" (openWakeWord, offline)
+    -> record until silence -> Google speech recognition (online)
+    -> sleep / exit phrase?      handled in assistant.py
+    -> local PC command?         system_control.py   (never reaches the LLM)
+    -> otherwise                 POST http://127.0.0.1:8000/chat
+                                   -> MongoDB (history, memories) + NVIDIA LLM
+    -> reply spoken by speak_text.py (Windows SAPI5)
+```
+
+## Setup and running
+
+Run everything from the repository root in PowerShell; `backend` and `database` are imported as top-level packages (there are no `__init__.py` files). The existing `.venv` uses Python 3.14.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+`requirements.txt` is **incomplete**: these are imported by the code and present in the current `.venv`, but not listed. A fresh environment also needs:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pymongo pyttsx3 SpeechRecognition sounddevice numpy openwakeword onnxruntime
+```
+
+Installed versions: pymongo 4.19.0, pyttsx3 2.99, SpeechRecognition 3.17.0, sounddevice 0.5.6, numpy 2.5.4, openwakeword 0.6.0, onnxruntime 1.32.0. openWakeWord also needs its model files (`hey_jarvis_v0.1.onnx` and the shared feature models) in its package's `resources/models` folder. They are there in the current `.venv`; in a new one, run `openwakeword.utils.download_models()` if they are missing.
+
+Start the backend, then the voice client in a second terminal:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m voice.assistant
+```
+
+`python voice/assistant.py` also works, through an import fallback. FastAPI's interactive API docs are at `http://127.0.0.1:8000/docs`.
+
+### Environment variables (`.env` in the root, git-ignored)
+
+| Name | Needed | Purpose |
+|---|---|---|
+| `MONGODB_URI` | Yes, import fails without it | MongoDB Atlas connection string |
+| `NVIDIA_API_KEY` | Yes, import fails without it | NVIDIA NIM API key |
+| `NVIDIA_MODEL` | No | Defaults to `deepseek-ai/deepseek-v4.1-flash` |
+| `GEMINI_API_KEY` | Only for `test_gemini.py` | Left over from the earlier Gemini version |
+
+The local `.env` also defines `GOOGLE_GENAI_HTTP_CLIENT`, which no project code reads. `.env.example` is out of date (it lists only `GEMINI_API_KEY`) and is itself ignored by the `.env.*` rule, so it is not in git. Never print or commit values from `.env`.
+
+## Backend
+
+- `backend/main.py`: creates the app and loads `.env` **before** importing the chat router. Keep that order.
+- `backend/chat.py`: every chat and memory route, the system prompt, and the LLM call.
+- `database/connection.py`: one shared `MongoClient` and the collection handles.
+
+| Route | Behaviour |
+|---|---|
+| `GET /` , `GET /health` | Static status; neither checks MongoDB or NVIDIA |
+| `POST /chat` | Body `{message (1-10000 chars), session_id? (max 128)}`; returns `status`, `session_id`, `user_message`, `jarvis_response`, `memory_saved` |
+| `POST /memory` | Body `{content (1-1000 chars)}`; exact duplicates are not saved again |
+| `GET /memories` | All memories, newest first |
+| `DELETE /memory/{memory_id}` | 400 for an invalid id, 404 if not found |
+
+How `/chat` works:
+
+1. A message starting with `remember that `, `remember this: ` or `save this: ` is stored as a memory. This happens before the LLM call, so it persists even if that call fails.
+2. It loads the last 20 messages of the session (`HISTORY_LIMIT`) and the newest 30 memories (`MEMORY_LIMIT`). Memories go into the system prompt built by `build_system_instruction`.
+3. It calls NVIDIA through the `openai` SDK (`https://integrate.api.nvidia.com/v1`; `max_tokens` 1024, temperature 0.6, thinking disabled through `extra_body`).
+4. Rate limits, 5xx and connection errors get up to 3 attempts, waiting 2s then 4s. The final failure is a 503 if retryable, otherwise a 502. An empty reply is not retried.
+5. Both messages are saved only after a successful reply.
+
+### MongoDB (`jarvis_db`)
+
+A `mongodb+srv://` hostname is looked up when `database/connection.py` is imported, so a wrong or deleted cluster stops the backend from starting at all (`ConfigurationError: The DNS query name does not exist`). To import the app without a database, for example to inspect routes, set `MONGODB_URI=mongodb://127.0.0.1:1` for that process.
+
+| Collection | Fields / use |
+|---|---|
+| `messages` | `session_id`, `role`, `content`, `created_at` |
+| `conversations` | `session_id`, `created_at`, `last_activity` |
+| `memories` | `user_id`, `content`, `created_at` |
+| `users`, `tasks` | Handles defined, not used |
+| `connection_tests` | Written by `test_mongodb.py` |
+
+- Assistant messages are stored with role `model` (a Gemini convention) and mapped to `assistant` when read. Keep accepting both.
+- A message pair shares one `created_at`; ordering relies on `_id` as the tie-breaker.
+- The app is single-user: `user_id` is always `"default"`. Memories are shared across all sessions.
+- No indexes are created in code.
+
+## Voice client
+
+`voice/assistant.py`:
+
+- Audio is 16 kHz mono int16. Wake-word frames are 1280 samples with a threshold of 0.5.
+- `listen()` calibrates against background noise, waits up to 8s for speech, and stops after 1.2s of silence or 20s of audio. Recognition uses Google's default language.
+- After the wake word it stays in continuous conversation. Phrases such as "sleep" or "standby" return to wake-word mode; "stop", "exit", "quit" or "shutdown" end the program. These must match the whole phrase.
+- One `session_id` lasts for the life of the process, including through sleep.
+- `speak()` runs `speak_text.py` in a new process for each utterance, passing text on stdin. It blocks until speech finishes.
+
+`voice/system_control.py`: `handle_local_command(text)` returns a string to speak, or `None` to pass the text to the LLM. It is prefix matching, so **branch order matters**. Match against `command` (lowercased) but slice arguments from `message` (original case).
+
+| Say | Effect |
+|---|---|
+| `open <name>` | Tries app, then website, then folder, then file search |
+| `open file <name>` | Opens a match from Desktop, Documents or Downloads |
+| `find file <x>`, `search files for <x>` | Lists up to 30 matches from those folders |
+| `create file <name>`, `create note file <name>` | Creates an empty file (`.txt` by default) |
+| `write to file <name>: <text>`, `add to file ...` | Appends text; needs a literal colon and the file extension |
+| `delete file <name>` | Permanently deletes (no recycle bin) |
+| `search <x>`, `google <x>`, `search web for <x>` | Opens a Google search |
+| `confirm` / `yes`, `cancel` / `no` | Resolves the pending file operation |
+
+Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_PATHS` dictionaries.
+
+**Safety rules to preserve:** create, write and delete are limited to `~/Documents/JARVIS Files`, accept plain filenames only, never overwrite on create, and set `PENDING_ACTION` to wait for confirmation. New destructive commands should follow the same pattern.
+
+## Mobile app
+
+The mobile app will be written in **Flutter** (the user's decision). No Flutter project exists yet. The Flutter SDK is in `~/flutter`.
+
+The earlier native Android scaffold was removed. It is still in git at commit `556a4e8` if needed for reference; its `DeviceController` covered flashlight, battery level, media volume and launching apps, none of it wired to the UI.
+
+A phone cannot reach the backend at its default `127.0.0.1` binding, and the API has no authentication (see Known issues).
+
+## Tests
+
+There is no automated Python test suite; pytest is not installed and `tests/` is empty. The root `test_*.py` files are manual scripts that act on import, so **do not run bare `pytest`** here: it would collect them.
+
+| Script | What it really does |
+|---|---|
+| `test_mongodb.py` | Pings Atlas and **inserts a document** into the live database |
+| `test_nvidia_models.py` | Sends a real NVIDIA request, using a hardcoded Nemotron model rather than `NVIDIA_MODEL` |
+| `test_gemini.py` | Sends a real Gemini request (legacy) |
+| `test_tts.py`, `test_ai_tts.py` | Speak a phrase aloud |
+
+When testing `system_control.py`, stub `subprocess.Popen`, `webbrowser.open` and `os.startfile`; otherwise it opens real windows.
+
+## Known issues
+
+- `open website <x>` and `open folder <x>` never reach their own branches: the earlier `open ` branch catches them and searches for a file named "website x". `open youtube` and `open downloads` work.
+- `search for cats` searches Google for "for cats".
+- "yes" with nothing pending gets "There is no pending action to confirm" instead of reaching the LLM, which breaks yes/no replies in conversation.
+- `get_managed_file` blocks slashes but not drive prefixes: `d:foo.txt` resolves outside the managed folder.
+- The voice client times out after 60s, but the backend allows 60s per attempt plus retries, so the client can give up while the backend is still working and later saves the reply.
+- The API has no authentication. Do not expose it beyond localhost as it stands.
+- Some backend error responses include raw upstream error text.
+- `main.py` still describes the app as "powered by Google Gemini"; it uses NVIDIA.
+- `google-genai` is used only by `test_gemini.py`; `litellm` and `boto3` are not imported by project code.
+
+## Conventions
+
+- Python: 4-space indent, snake_case, banner comments between sections, `print` for logging. Voice code reports errors by speaking or printing them so the loop stays alive.
+- `README.md` (title only) and `requirements.txt` are UTF-16. Preserve the encoding when editing, or convert deliberately; tools expecting UTF-8 will show garbage. PowerShell 5.1's `pip freeze > requirements.txt` can produce this.
