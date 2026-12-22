@@ -10,8 +10,8 @@ JARVIS is a personal voice assistant for Windows. It has four parts:
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestone (a): app shell, flashlight, battery, permissions |
-| Shared tool catalog | `shared/` | Used by the phone app; backend and Windows client to follow |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) and (b): app shell, permissions, offline typed commands |
+| Shared tool catalog and phrases | `shared/` | Used by the phone app and Windows client; backend to follow |
 
 The backend and voice client are separate processes that talk over HTTP. The Android app does not talk to either yet; the design is in `docs/architecture.md`.
 
@@ -113,17 +113,18 @@ A `mongodb+srv://` hostname is looked up when `database/connection.py` is import
 - One `session_id` lasts for the life of the process, including through sleep.
 - `speak()` runs `speak_text.py` in a new process for each utterance, passing text on stdin. It blocks until speech finishes.
 
-`voice/system_control.py`: `handle_local_command(text)` returns a string to speak, or `None` to pass the text to the LLM. It is prefix matching, so **branch order matters**. Match against `command` (lowercased) but slice arguments from `message` (original case).
+`voice/system_control.py`: `handle_local_command(text)` returns a string to speak, or `None` to pass the text to the LLM. Phrases are not matched here: `voice/command_grammar.py` matches them against `shared/grammar.json` and returns a tool name and arguments, and the `TOOLS` dictionary maps the tool to a function. Confirm and cancel words, and prompts for missing details, are still handled in `handle_local_command`.
 
 | Say | Effect |
 |---|---|
 | `open <name>` | Tries app, then website, then folder, then file search |
+| `open website <x>`, `open folder <x>`, `open <x> folder` | Opens that website or folder; `open website example.com` opens the address |
 | `open file <name>` | Opens a match from Desktop, Documents or Downloads |
 | `find file <x>`, `search files for <x>` | Lists up to 30 matches from those folders |
 | `create file <name>`, `create note file <name>` | Creates an empty file (`.txt` by default) |
 | `write to file <name>: <text>`, `add to file ...` | Appends text; needs a literal colon and the file extension |
 | `delete file <name>` | Permanently deletes (no recycle bin) |
-| `search <x>`, `google <x>`, `search web for <x>` | Opens a Google search |
+| `search <x>`, `search for <x>`, `google <x>`, `search web for <x>` | Opens a Google search |
 | `confirm` / `yes`, `cancel` / `no` | Resolves the pending file operation |
 
 Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_PATHS` dictionaries.
@@ -132,16 +133,21 @@ Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_P
 
 ## Android app (`mobile_app/`)
 
-Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` before changing the design, and update it when the design changes. Only (a) is built.
+Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` before changing the design, and update it when the design changes. (a) and (b) are written; neither has been run on a phone yet.
 
 - `lib/tools/tool_executor.dart`: **the only way a tool may run.** It validates arguments against the catalog and enforces confirmation. Do not call the plugin directly from UI, router or network code.
 - `lib/tools/device_tools.dart`: maps catalog tool names to plugin calls.
+- `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path (d).
+- `lib/router/fast_path.dart`: match, run through `ToolExecutor`, and word the reply. `lib/command_box.dart` types commands until the microphone arrives in (c).
+- `lib/tools/reminders.dart`: reminders are notifications from JARVIS itself; alarms and timers go to the phone's clock app.
 - `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.
 - `packages/jarvis_device/`: the native plugin. Keep Kotlin here, and only for what Dart packages cannot do.
 
 `shared/tools.json` is the single list of capabilities (schema, platforms, `confirm`, milestone). It lists every planned tool; a tool is only available once it has a handler. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
 
-To add a phone tool: add or check its catalog entry, add the native call to `pigeon/device_api.dart` if needed, implement it in Kotlin, then add a handler in `device_tools.dart` and a test.
+`shared/grammar.json` holds the offline phrases for the phone and Windows. The first matching rule wins, so **order matters**. There are two matchers, Dart and Python (which has only the slot types Windows needs). `shared/grammar_cases.json` is run by both test suites: add cases there whenever you change a phrase.
+
+To add a phone tool: add or check its catalog entry, add the native call to `pigeon/device_api.dart` if needed, implement it in Kotlin, then add a handler in `device_tools.dart`, a reply in `fast_path.dart`, phrases in `grammar.json`, and tests.
 
 After editing the Pigeon file, regenerate (never edit `*.g.dart` or `*.g.kt`):
 
@@ -194,8 +200,6 @@ When testing `system_control.py`, stub `subprocess.Popen`, `webbrowser.open` and
 
 ## Known issues
 
-- `open website <x>` and `open folder <x>` never reach their own branches: the earlier `open ` branch catches them and searches for a file named "website x". `open youtube` and `open downloads` work.
-- `search for cats` searches Google for "for cats".
 - "yes" with nothing pending gets "There is no pending action to confirm" instead of reaching the LLM, which breaks yes/no replies in conversation.
 - `get_managed_file` blocks slashes but not drive prefixes: `d:foo.txt` resolves outside the managed folder.
 - The voice client times out after 60s, but the backend allows 60s per attempt plus retries, so the client can give up while the backend is still working and later saves the reply.

@@ -2,7 +2,7 @@
 
 Control an Android phone by voice. Common commands run on the phone with no network; everything else goes to the FastAPI backend, where Claude picks tools and the phone runs them.
 
-**Status:** milestone (a) is built. Everything marked (b) to (f) is design, not code.
+**Status:** milestones (a) and (b) are written and unit tested, but not yet run on a phone. Everything marked (c) to (f) is design, not code.
 
 ## Overview
 
@@ -40,7 +40,7 @@ flowchart TB
 | Tool catalog | `shared/tools.json` | One entry per capability: input schema, platforms, confirmation rule |
 | Tool executor | `mobile_app/lib/tools/` | The only way a tool runs. Validates arguments and enforces confirmation |
 | Native plugin | `mobile_app/packages/jarvis_device/` | Only what Dart packages cannot do. Interface defined with Pigeon |
-| Phrase grammar (b) | `shared/` | Phrases mapped to tools. Dart and Python matchers pass the same test cases |
+| Phrase grammar (b) | `shared/grammar.json` | Phrases mapped to tools. The Dart and Python matchers pass the same cases in `grammar_cases.json` |
 | Assistant endpoint (d) | `backend/` | WebSocket. Runs the Claude tool loop; the phone executes each call |
 
 ### Decisions
@@ -50,6 +50,8 @@ flowchart TB
 - **Smart path: the backend holds the conversation, the phone holds the power.** Claude only proposes tool calls. The model is Claude Opus 5.6 at low effort; it requires 30-day data retention at Anthropic.
 - **The existing `/chat` route stays on NVIDIA.** History and memory code is shared, not copied.
 - **Dart keeps running in the background (c)** through a Flutter engine owned by the microphone service, so routing logic is not written twice.
+
+- **The fast path only acts when it is sure.** Two requests in one sentence, an unclear time or an out-of-range number do not match, and go to the smart path instead. A bare "7" means the next 7 o'clock; the reply always says which time was set.
 
 ## Data flow
 
@@ -95,6 +97,8 @@ Estimate: 1-2% per hour for always-on listening. Most of it is keeping the proce
 - **After a reboot** Android 14+ will not let an app start microphone listening from the background. The user taps a notification once.
 - **Accessibility:** Google Play restricts AccessibilityService use, and Android 17's Advanced Protection mode blocks it for apps that are not accessibility tools. This app is for personal sideloading.
 - **Wi-Fi and Bluetooth** cannot be switched directly by apps, so JARVIS opens the panel.
+- **Do Not Disturb:** on Android 15+ an app can only switch its own Do Not Disturb rule, so "off" does not end a mode the user turned on themselves.
+- **Alarms** go to the clock app, which rings at the next matching time. "9 pm tomorrow" said in the morning is therefore not accepted offline.
 - It cannot unlock the phone, and apps such as banking may hide their screens.
 
 ## Milestones

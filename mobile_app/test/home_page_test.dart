@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_mobile/home_page.dart';
+import 'package:jarvis_mobile/router/command_matcher.dart';
+import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/setup_item.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
@@ -8,7 +10,11 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late ToolCatalog catalog;
-  setUpAll(() async => catalog = await ToolCatalog.load());
+  late CommandMatcher matcher;
+  setUpAll(() async {
+    catalog = await ToolCatalog.load();
+    matcher = await CommandMatcher.load(catalog);
+  });
 
   testWidgets('shows status, switches the torch and asks for permission', (
     tester,
@@ -30,6 +36,7 @@ void main() {
       MaterialApp(
         home: HomePage(
           executor: executor,
+          fastPath: FastPath(matcher, executor),
           setup: [
             SetupItem(
               'Microphone',
@@ -49,6 +56,19 @@ void main() {
     expect(torch, isTrue);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
 
+    await tester.enterText(find.byType(TextField), 'torch off');
+    await tester.tap(find.byTooltip('Run'));
+    await tester.pumpAndSettle();
+    expect(torch, isFalse);
+    expect(find.text('Flashlight off.'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+
+    await tester.enterText(find.byType(TextField), 'write a poem');
+    await tester.tap(find.byTooltip('Run'));
+    await tester.pumpAndSettle();
+    expect(find.text('I cannot do that offline yet.'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Allow'));
     await tester.tap(find.text('Allow'));
     await tester.pumpAndSettle();
     expect(find.text('Allow'), findsNothing);

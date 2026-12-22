@@ -7,6 +7,12 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus
 
+# Phrases shared with the phone
+try:
+    from .command_grammar import load_rules, match_command
+except ImportError:
+    from command_grammar import load_rules, match_command
+
 
 # ==================================================
 # CONFIGURATION
@@ -466,9 +472,42 @@ def cancel_pending_action():
 # LOCAL COMMAND HANDLER
 # ==================================================
 
+def open_anything(name):
+    return (
+        open_application(name)
+        or open_website(name)
+        or open_folder(name)
+        or handle_open_file(name)
+    )
+
+
+def open_url(url):
+    webbrowser.open(url)
+    return f"Opening {url}."
+
+
+# Tools from shared/tools.json that this PC can run. The phrases for
+# them are in shared/grammar.json.
+TOOLS = {
+    "open_app": lambda name: open_anything(name),
+    "open_folder": lambda name: (
+        open_folder(name) or f"I don't know a folder named {name}."
+    ),
+    "open_file": lambda name: handle_open_file(name),
+    "open_url": lambda url: open_url(url),
+    "find_files": lambda query: handle_file_search(query),
+    "create_file": lambda name: request_create_file(name),
+    "append_to_file": lambda name, content: request_write_file(name, content),
+    "delete_file": lambda name: request_delete_file(name),
+    "web_search": lambda query: search_web(query),
+}
+
+RULES = load_rules("windows")
+
+
 def handle_local_command(message):
     message = message.strip()
-    command = message.lower().strip()
+    command = message.lower()
 
     if not command:
         return None
@@ -491,127 +530,29 @@ def handle_local_command(message):
             return cancel_pending_action()
 
     # ----------------------------------------------
-    # DELETE FILE
+    # COMMANDS
+    # ----------------------------------------------
+
+    matched = match_command(message, RULES)
+
+    if matched:
+        tool, args = matched
+        return TOOLS[tool](**args)
+
+    # ----------------------------------------------
+    # MISSING DETAILS
     # ----------------------------------------------
 
     if command == "delete file":
         return "Which file would you like me to delete?"
 
-    if command.startswith("delete file "):
-        filename = message[len("delete file "):].strip()
-        return request_delete_file(filename)
-
-    # ----------------------------------------------
-    # CREATE FILE
-    # ----------------------------------------------
-
     if command in ["create file", "create note file"]:
         return "What filename should I create?"
 
-    if command.startswith("create note file "):
-        filename = message[len("create note file "):].strip()
-        return request_create_file(filename)
-
-    if command.startswith("create file "):
-        filename = message[len("create file "):].strip()
-        return request_create_file(filename)
-
-    # ----------------------------------------------
-    # WRITE TO FILE
-    # ----------------------------------------------
-
-    for prefix in ["write to file ", "add to file "]:
-
-        if command.startswith(prefix):
-            details = message[len(prefix):].strip()
-
-            if ":" not in details:
-                return (
-                    "Use this format: "
-                    "write to file filename: your content."
-                )
-
-            filename, content = details.split(":", 1)
-
-            return request_write_file(
-                filename.strip(),
-                content.strip()
-            )
-
-    # ----------------------------------------------
-    # SEARCH FILES
-    # ----------------------------------------------
-
-    search_prefixes = [
-        "find files ",
-        "find file ",
-        "search files for ",
-        "search file for ",
-        "search for file ",
-    ]
-
-    for prefix in search_prefixes:
-        if command.startswith(prefix):
-            query = message[len(prefix):].strip()
-            return handle_file_search(query)
-
-    # ----------------------------------------------
-    # OPEN FILE / APPLICATION / WEBSITE / FOLDER
-    # ----------------------------------------------
-
-    if command.startswith("open file "):
-        query = message[len("open file "):].strip()
-        return handle_open_file(query)
-
-    if command.startswith("open "):
-        query = message[len("open "):].strip()
-
-        app_response = open_application(query)
-        if app_response:
-            return app_response
-
-        website_response = open_website(query)
-        if website_response:
-            return website_response
-
-        folder_response = open_folder(query)
-        if folder_response:
-            return folder_response
-
-        return handle_open_file(query)
-
-    # ----------------------------------------------
-    # OPEN WEBSITE
-    # ----------------------------------------------
-
-    if command.startswith("open website "):
-        site_name = message[len("open website "):].strip()
-        return open_website(site_name)
-
-    # ----------------------------------------------
-    # OPEN FOLDER
-    # ----------------------------------------------
-
-    if command.startswith("open folder "):
-        folder_name = message[len("open folder "):].strip()
-        return open_folder(folder_name)
-
-    # ----------------------------------------------
-    # WEB SEARCH
-    # ----------------------------------------------
-
-    for prefix in [
-        "search web for ",
-        "search google for ",
-        "google ",
-        "search ",
-    ]:
-        if command.startswith(prefix):
-            query = message[len(prefix):].strip()
-            return search_web(query)
-
-    # ----------------------------------------------
-    # UNKNOWN COMMAND
-    # ----------------------------------------------
+    if command.startswith(("write to file ", "add to file ")):
+        return (
+            "Use this format: "
+            "write to file filename: your content."
+        )
 
     return None

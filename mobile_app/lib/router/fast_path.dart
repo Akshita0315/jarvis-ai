@@ -1,0 +1,125 @@
+import '../tools/tool_executor.dart';
+import 'command_matcher.dart';
+
+/// What to tell the user after a command.
+typedef Reply = ({String text, bool ok});
+
+/// Runs a command on the phone, with no network, when a phrase matches.
+class FastPath {
+  FastPath(this._matcher, this._executor);
+
+  final CommandMatcher _matcher;
+  final ToolExecutor _executor;
+
+  /// Null when the command needs the smart path.
+  Future<Reply?> handle(String text) async {
+    final call = _matcher.match(text);
+    if (call == null) return null;
+
+    return switch (await _executor.run(call.tool, call.args)) {
+      ToolSuccess(:final data) => (text: describe(call.tool, data), ok: true),
+      ToolFailure(:final message) => (text: message, ok: false),
+      // No fast-path tool needs this yet; never run one without asking.
+      ToolNeedsConfirmation() => (
+        text: 'That needs your confirmation, which I cannot ask for yet.',
+        ok: false,
+      ),
+    };
+  }
+}
+
+/// A short sentence for a tool's result, written to be spoken.
+String describe(String tool, Map<String, Object?> data) => switch (tool) {
+  'set_flashlight' => 'Flashlight ${_onOff(data['on'])}.',
+  'get_device_status' => switch (data['battery_percent']) {
+    null => 'Your phone does not report its battery level.',
+    final percent =>
+      'Battery is at $percent percent'
+          '${data['charging'] == true ? ' and charging' : ''}.',
+  },
+  'set_volume' =>
+    data['level'] == 0
+        ? '${_streams[data['stream']]} muted.'
+        : '${_streams[data['stream']]} volume ${data['level']} percent.',
+  'set_brightness' => 'Brightness ${data['level']} percent.',
+  'set_do_not_disturb' => 'Do Not Disturb ${_onOff(data['on'])}.',
+  'open_app' => 'Opening ${data['opened']}.',
+  'open_settings_panel' => 'Here are the ${_panels[data['panel']]} settings.',
+  'set_alarm' =>
+    'Alarm set for ${_time(data['hour']! as int, data['minute']! as int)}'
+        '${_repeat(data['days'] as List?)}.',
+  'set_timer' => 'Timer set for ${_duration(data['seconds']! as int)}.',
+  'set_reminder' => _reminder(data),
+  'web_search' => 'Searching for ${data['query']}.',
+  'open_url' => 'Opening ${Uri.parse(data['url']! as String).host}.',
+  'navigate_to' => 'Directions to ${data['destination']}.',
+  _ => 'Done.',
+};
+
+const _streams = {
+  'media': 'Media',
+  'ring': 'Ringer',
+  'alarm': 'Alarm',
+  'call': 'Call',
+};
+
+const _panels = {
+  'wifi': 'Wi-Fi',
+  'bluetooth': 'Bluetooth',
+  'internet': 'internet',
+  'nfc': 'NFC',
+  'volume': 'volume',
+  'display': 'display',
+  'battery': 'battery',
+  'location': 'location',
+  'apps': 'app',
+};
+
+const _dayNames = {
+  'mon': 'Monday',
+  'tue': 'Tuesday',
+  'wed': 'Wednesday',
+  'thu': 'Thursday',
+  'fri': 'Friday',
+  'sat': 'Saturday',
+  'sun': 'Sunday',
+};
+
+String _onOff(Object? on) => on == true ? 'on' : 'off';
+
+String _time(int hour, int minute) =>
+    '${hour % 12 == 0 ? 12 : hour % 12}'
+    ':${minute.toString().padLeft(2, '0')} ${hour < 12 ? 'AM' : 'PM'}';
+
+String _repeat(List<Object?>? days) {
+  if (days == null || days.isEmpty) return '';
+  if (days.length == 7) return ', every day';
+  return ', every ${[for (final day in days) _dayNames[day]].join(', ')}';
+}
+
+String _duration(int seconds) {
+  String part(int count, String unit) =>
+      count == 0 ? '' : '$count $unit${count == 1 ? '' : 's'}';
+  return [
+    part(seconds ~/ 3600, 'hour'),
+    part(seconds ~/ 60 % 60, 'minute'),
+    part(seconds % 60, 'second'),
+  ].where((text) => text.isNotEmpty).join(' ');
+}
+
+String _reminder(Map<String, Object?> data) {
+  final at = DateTime.parse(data['at']! as String);
+  final now = DateTime.now();
+  final days = DateTime.utc(
+    at.year,
+    at.month,
+    at.day,
+  ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+  final day = switch (days) {
+    0 => 'today',
+    1 => 'tomorrow',
+    _ => 'on ${at.day}/${at.month}',
+  };
+  return 'I will remind you to ${data['text']} $day at '
+      '${_time(at.hour, at.minute)}.';
+}

@@ -1,3 +1,4 @@
+import 'package:jarvis_device/jarvis_device.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 /// Something the user has to allow before part of JARVIS works.
@@ -18,7 +19,7 @@ class SetupItem {
   final Future<void> Function() request;
 }
 
-final setupItems = [
+List<SetupItem> setupItems(JarvisDeviceApi device) => [
   SetupItem.permission(
     'Microphone',
     'Hear "Hey JARVIS" and your commands',
@@ -26,7 +27,7 @@ final setupItems = [
   ),
   SetupItem.permission(
     'Notifications',
-    'Show that JARVIS is listening',
+    'Show reminders and that JARVIS is listening',
     Permission.notification,
   ),
   SetupItem.permission(
@@ -38,5 +39,16 @@ final setupItems = [
     'Unrestricted battery',
     'Keep listening when the screen is off',
     Permission.ignoreBatteryOptimizations,
+  ),
+  SetupItem.permission(
+    'Do Not Disturb access',
+    'Turn Do Not Disturb on and off, and silence the ringer',
+    Permission.accessNotificationPolicy,
+  ),
+  SetupItem(
+    'Modify system settings',
+    'Change the screen brightness',
+    device.canSetBrightness,
+    device.openBrightnessPermission,
   ),
 ];

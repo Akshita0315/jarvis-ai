@@ -97,6 +97,34 @@ int _deepHash(Object? value) {
 }
 
 
+enum VolumeStream {
+  media,
+  ring,
+  alarm,
+  call;
+}
+
+enum SettingsPanel {
+  wifi,
+  bluetooth,
+  internet,
+  nfc,
+  volume,
+  display,
+  battery,
+  location,
+  apps;
+}
+
+enum MediaAction {
+  play,
+  pause,
+  toggle,
+  next,
+  previous,
+  stop;
+}
+
 class DeviceStatus {
   DeviceStatus({
     this.batteryPercent,
@@ -168,6 +196,56 @@ class DeviceStatus {
   }
 }
 
+class InstalledApp {
+  InstalledApp({
+    required this.label,
+    required this.packageName,
+  });
+
+  String label;
+
+  String packageName;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      label,
+      packageName,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static InstalledApp decode(Object result) {
+    result as List<Object?>;
+    return InstalledApp(
+      label: result[0]! as String,
+      packageName: result[1]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! InstalledApp || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(label, other.label) && _deepEquals(packageName, other.packageName);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'InstalledApp(label: $label, packageName: $packageName)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -176,8 +254,20 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    }    else if (value is DeviceStatus) {
+    }    else if (value is VolumeStream) {
       buffer.putUint8(129);
+      writeValue(buffer, value.index);
+    }    else if (value is SettingsPanel) {
+      buffer.putUint8(130);
+      writeValue(buffer, value.index);
+    }    else if (value is MediaAction) {
+      buffer.putUint8(131);
+      writeValue(buffer, value.index);
+    }    else if (value is DeviceStatus) {
+      buffer.putUint8(132);
+      writeValue(buffer, value.encode());
+    }    else if (value is InstalledApp) {
+      buffer.putUint8(133);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -188,7 +278,18 @@ class _PigeonCodec extends StandardMessageCodec {
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
       case 129:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : VolumeStream.values[value];
+      case 130:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SettingsPanel.values[value];
+      case 131:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : MediaAction.values[value];
+      case 132:
         return DeviceStatus.decode(readValue(buffer)!);
+      case 133:
+        return InstalledApp.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -245,5 +346,251 @@ class JarvisDeviceApi {
     )
     ;
     return pigeonVar_replyValue! as DeviceStatus;
+  }
+
+  /// Volumes and brightness are percentages. Setters return the new value.
+  Future<int> getVolume(VolumeStream stream) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getVolume$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[stream]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  Future<int> setVolume(VolumeStream stream, int percent) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setVolume$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[stream, percent]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  Future<int> getBrightness() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getBrightness$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  Future<int> setBrightness(int percent) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setBrightness$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[percent]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  Future<bool> canSetBrightness() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.canSetBrightness$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  Future<void> openBrightnessPermission() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openBrightnessPermission$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> setDoNotDisturb(bool on) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setDoNotDisturb$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> mediaControl(MediaAction action) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.mediaControl$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[action]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<List<InstalledApp>> getInstalledApps() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.getInstalledApps$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<InstalledApp>();
+  }
+
+  Future<void> openApp(String packageName) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openApp$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[packageName]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> openSettingsPanel(SettingsPanel panel) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openSettingsPanel$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[panel]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> openUrl(String url) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.openUrl$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[url]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// [days] uses 1 for Monday to 7 for Sunday; empty means once.
+  Future<void> setAlarm(int hour, int minute, String? label, List<int> days) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setAlarm$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[hour, minute, label, days]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> setTimer(int seconds, String? label) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setTimer$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[seconds, label]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
   }
 }

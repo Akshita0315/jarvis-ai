@@ -12,3 +12,21 @@ Run on a real phone after each milestone. Note the phone, Android version and da
 - [ ] Each Allow button opens the right prompt or settings screen, and a tick appears on return.
 - [ ] Refuse the microphone twice, then tap Allow: the app's settings page opens.
 - [ ] Everything above works in airplane mode.
+
+## Milestone (b)
+
+Type each command in the Command box. Note the time shown under each reply; the target is under 300 ms.
+
+- [ ] In Setup, allow Do Not Disturb access and Modify system settings; both show a tick on return.
+- [ ] `turn on the torch`, `battery`.
+- [ ] `volume 50`, `volume up`, `mute`, `set ringtone volume to 80`: the phone's volume changes to match.
+- [ ] `set brightness to 50`: the slider in quick settings sits near the middle. Then `dim the screen`.
+- [ ] `turn on do not disturb`, then off.
+- [ ] With music playing: `pause`, `play`, `next song`.
+- [ ] `open whatsapp`, `open google maps`, and one app with an unusual name.
+- [ ] `open wifi settings`, `turn off bluetooth`: the right screen opens.
+- [ ] `set an alarm for 6 am every weekday`, `set a timer for 1 minute`: both appear in the clock app. Delete the alarm.
+- [ ] `remind me in 2 minutes to stretch`, then close the app: the notification arrives on time. Repeat with a restart in between.
+- [ ] `search for red pandas`, `navigate to India Gate`, `open example.com`.
+- [ ] `write a poem`: says it cannot do that offline yet.
+- [ ] Airplane mode: everything except search, maps and websites still works.

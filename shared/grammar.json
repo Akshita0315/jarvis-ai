@@ -1,0 +1,82 @@
+{
+  "about": "Offline command phrases. Rules are tried in order; the first match wins. A space matches any run of spaces. {slot:type} captures an argument: 'text' (shortest), 'verbatim' (keeps final punctuation), 'name' (text without 'and' or 'then', so two requests in one sentence go to the smart path), a type parsed by the phone (number, alarm, duration, when, domain), or a list in 'choices'.",
+  "ignore_before": ["hey jarvis", "ok jarvis", "jarvis", "please", "can you", "could you", "will you"],
+  "ignore_after": ["please", "for me", "now", "jarvis"],
+  "choices": {
+    "on_off": {"true": ["on"], "false": ["off"]},
+    "stream": {
+      "ring": ["ringtone", "ringer", "ring", "notification"],
+      "alarm": ["alarm"],
+      "call": ["call", "in call"],
+      "media": ["media", "music", "video", "phone"]
+    },
+    "panel": {
+      "internet": ["internet", "mobile data", "data", "network"],
+      "wifi": ["wi-fi", "wifi", "wi fi"],
+      "bluetooth": ["bluetooth"],
+      "nfc": ["nfc"],
+      "volume": ["volume", "sound"],
+      "display": ["display", "screen"],
+      "battery": ["battery", "power"],
+      "location": ["location", "gps"],
+      "apps": ["apps", "app", "application", "applications"]
+    },
+    "mode": {
+      "walking": ["walking", "on foot", "walk"],
+      "driving": ["driving", "by car", "car", "drive"],
+      "bicycling": ["cycling", "by bike", "bike", "cycle"],
+      "transit": ["by bus", "by train", "by metro", "public transport", "transit"]
+    }
+  },
+  "rules": [
+    {"tool": "set_flashlight", "phrases": ["(?:turn|switch|put) {on:on_off} (?:the |my )?(?:flash ?light|torch)", "(?:turn|switch|put) (?:the |my )?(?:flash ?light|torch) {on:on_off}", "(?:flash ?light|torch) {on:on_off}"]},
+
+    {"tool": "get_device_status", "phrases": ["(?:what(?:'s| is) (?:the |my )?|how much |check (?:the |my )?|show (?:the |my )?)?battery(?: (?:level|percentage|status|life))?(?: (?:is left|left|do i have|do i have left))?", "is (?:the |my )?phone charging", "(?:what(?:'s| is) )?(?:the |my )?(?:phone|device) status"]},
+
+    {"tool": "set_volume", "args": {"stream": "media", "level": 0}, "phrases": ["mute(?: (?:the |my )?(?:phone|volume|sound|media|music))?"]},
+    {"tool": "set_volume", "args": {"stream": "media", "level": 100}, "phrases": ["(?:full|max|maximum) volume", "(?:set |turn )?(?:the )?volume (?:to |up to )?(?:full|max|maximum)"]},
+    {"tool": "set_volume", "args": {"stream": "media"}, "phrases": ["(?:set |turn |change |make |put )?(?:the )?volume (?:up |down )?(?:to |at )?{level:number}(?: percent| ?%)?"]},
+    {"tool": "set_volume", "phrases": ["(?:set |turn |change |make |put )?(?:the |my )?{stream:stream} volume (?:up |down )?(?:to |at )?{level:number}(?: percent| ?%)?"]},
+    {"tool": "set_volume", "args": {"stream": "media", "change": 15}, "phrases": ["(?:turn |make )?(?:the )?volume up", "turn up (?:the )?(?:volume|sound|music)", "(?:increase|raise) (?:the )?(?:volume|sound)", "(?:make it )?louder"]},
+    {"tool": "set_volume", "args": {"stream": "media", "change": -15}, "phrases": ["(?:turn |make )?(?:the )?volume down", "turn down (?:the )?(?:volume|sound|music)", "(?:decrease|lower|reduce) (?:the )?(?:volume|sound)", "(?:make it )?(?:quieter|softer)"]},
+    {"tool": "set_volume", "args": {"change": 15}, "phrases": ["(?:increase|raise|turn up) (?:the |my )?{stream:stream} volume"]},
+    {"tool": "set_volume", "args": {"change": -15}, "phrases": ["(?:decrease|lower|reduce|turn down) (?:the |my )?{stream:stream} volume"]},
+
+    {"tool": "set_brightness", "args": {"level": 100}, "phrases": ["(?:full|max|maximum) brightness", "(?:set |turn )?(?:the )?(?:screen )?brightness (?:to |up to )?(?:full|max|maximum)"]},
+    {"tool": "set_brightness", "phrases": ["(?:set |turn |change |make |put )?(?:the |my )?(?:screen )?brightness (?:up |down )?(?:to |at )?{level:number}(?: percent| ?%)?"]},
+    {"tool": "set_brightness", "args": {"change": 20}, "phrases": ["(?:turn )?(?:the )?(?:screen )?brightness up", "(?:increase|raise|turn up) (?:the |my )?(?:screen )?brightness", "(?:make (?:it|the screen) )?brighter"]},
+    {"tool": "set_brightness", "args": {"change": -20}, "phrases": ["(?:turn )?(?:the )?(?:screen )?brightness down", "(?:decrease|lower|reduce|turn down) (?:the |my )?(?:screen )?brightness", "dim (?:the |my )?screen", "(?:make (?:it|the screen) )?dimmer"]},
+
+    {"tool": "set_do_not_disturb", "phrases": ["(?:turn|switch|put) {on:on_off} (?:the )?(?:do not disturb|dnd)", "(?:turn|switch|put) (?:the )?(?:do not disturb|dnd) {on:on_off}", "(?:do not disturb|dnd) {on:on_off}"]},
+
+    {"tool": "media_control", "args": {"action": "next"}, "phrases": ["(?:play )?(?:the )?next(?: (?:song|track|video|one))?", "skip(?: (?:this|the))?(?: (?:song|track|video|one))?"]},
+    {"tool": "media_control", "args": {"action": "previous"}, "phrases": ["(?:play |go to )?(?:the )?(?:previous|last)(?: (?:song|track|video|one))?"]},
+    {"tool": "media_control", "args": {"action": "pause"}, "phrases": ["pause(?: (?:it|this|(?:the )?(?:music|song|track|video|media)))?"]},
+    {"tool": "media_control", "args": {"action": "stop"}, "phrases": ["stop (?:it|playing|(?:the )?(?:music|song|track|video|media))"]},
+    {"tool": "media_control", "args": {"action": "play"}, "phrases": ["(?:play|resume|continue)(?: (?:it|playing|(?:the |my |some )?(?:music|song|track|video|media)))?"]},
+
+    {"tool": "set_alarm", "phrases": ["(?:set|create|add|put)(?: an?| my)? alarm (?:for |at )?{alarm:alarm}", "wake me(?: up)? (?:at )?{alarm:alarm}", "alarm (?:for |at ){alarm:alarm}"]},
+    {"tool": "set_timer", "phrases": ["(?:set|start|create)(?: a| the)? timer (?:for |of )?{seconds:duration}", "(?:set|start|create)(?: a)? {seconds:duration} timer", "timer (?:for )?{seconds:duration}", "{seconds:duration} timer"]},
+    {"tool": "set_reminder", "phrases": ["remind me {at:when} (?:to|that|about) {text:name}", "remind me (?:to |that |about ){text:name} {at:when}", "(?:set|create|add)(?: a)? reminder {at:when} (?:to|for|about) {text:name}", "(?:set|create|add)(?: a)? reminder (?:to|for|about) {text:name} {at:when}"]},
+
+    {"tool": "open_settings_panel", "phrases": ["(?:open|show|go to)(?: the| my)? {panel:panel} (?:settings|setting|panel)", "(?:turn|switch) (?:on|off)(?: the| my)? {panel:panel}", "(?:turn|switch)(?: the| my)? {panel:panel} (?:on|off)"]},
+    {"tool": "open_settings_panel", "args": {"panel": "wifi"}, "phrases": ["(?:open|show)(?: the| my)? (?:wi-fi|wifi|wi fi)"]},
+    {"tool": "open_settings_panel", "args": {"panel": "bluetooth"}, "phrases": ["(?:open|show)(?: the| my)? bluetooth"]},
+
+    {"tool": "navigate_to", "phrases": ["(?:navigate|take me|drive me|get directions|directions|give me directions|show me the way) to {destination:name} {mode:mode}", "(?:navigate|take me|drive me|get directions|directions|give me directions|show me the way) to {destination:name}"]},
+
+    {"tool": "delete_file", "phrases": ["delete file {name:text}"]},
+    {"tool": "create_file", "phrases": ["create(?: note)? file {name:text}"]},
+    {"tool": "append_to_file", "phrases": ["(?:write|add) to file {name:text}: ?{content:verbatim}"]},
+    {"tool": "find_files", "phrases": ["(?:find files?|search files? for|search for files?) {query:text}"]},
+    {"tool": "open_file", "phrases": ["open file {name:text}"]},
+    {"tool": "open_folder", "phrases": ["open folder {name:text}", "open(?: the| my)? {name:text} folder"]},
+
+    {"tool": "open_url", "phrases": ["(?:open|go to|visit)(?: the)? (?:website|site) {url:domain}"]},
+    {"tool": "open_url", "platforms": ["android"], "phrases": ["(?:open|go to|visit) {url:domain}"]},
+    {"tool": "open_app", "platforms": ["windows"], "phrases": ["open(?: the)? (?:website|site) {name:text}", "open {name:text}"]},
+    {"tool": "open_app", "platforms": ["android"], "phrases": ["(?:open|launch|start)(?: up)?(?: the| my)? {name:name}(?: app)?"]},
+
+    {"tool": "web_search", "phrases": ["(?:search|google)(?: the)?(?: web| google| internet| online)? for {query:text}", "(?:search|google) {query:text}"]}
+  ]
+}

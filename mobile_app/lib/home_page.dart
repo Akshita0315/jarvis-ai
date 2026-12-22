@@ -1,12 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'command_box.dart';
+import 'router/fast_path.dart';
 import 'setup_item.dart';
 import 'tools/tool_executor.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.executor, required this.setup});
+  const HomePage({
+    super.key,
+    required this.executor,
+    required this.fastPath,
+    required this.setup,
+  });
 
   final ToolExecutor executor;
+  final FastPath fastPath;
   final List<SetupItem> setup;
 
   @override
@@ -83,6 +91,7 @@ class _HomePageState extends State<HomePage> {
                 leading: const Icon(Icons.error_outline),
                 title: Text(error),
               ),
+            CommandBox(fastPath: widget.fastPath, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),
             ListTile(
               leading: const Icon(Icons.battery_std),
