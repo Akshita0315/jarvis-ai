@@ -29,7 +29,7 @@ class PeopleTest {
         assertEquals(emptyList<String>(), phone.calls)
         bench.yes()
         assertEquals(listOf("sms +919876543210 $message"), phone.calls)
-        // Claude learns the name, never the number.
+        // The language model learns the name, never the number.
         assertEquals(mapOf("to" to "Mom"), data())
     }
 
@@ -171,7 +171,7 @@ class PeopleTest {
         assertEquals(emptyList<String>(), phone.calls)
     }
 
-    // Memories and Claude
+    // Memories and the language model
 
     @Test fun `memories are kept only after a yes`() {
         assertNull(bench.command("save_memory", """{"content":"I like tea"}"""))
@@ -183,22 +183,22 @@ class PeopleTest {
 
     @Test fun `codes and passwords never leave the phone`() {
         for (words in listOf("my password is hunter2", "tell Asha the OTP is 482913")) {
-            val request = bench.engine.forClaude(bench.engine.beginCommand(Origin.VOICE, words)!!)
+            val request = bench.engine.forModel(bench.engine.beginCommand(Origin.VOICE, words)!!)
             assertTrue(words, request.problem != null && request.words.isEmpty())
         }
     }
 
-    @Test fun `Claude is offered only what this command may use`() {
+    @Test fun `the language model is offered only what this command may use`() {
         fun offered(origin: Origin) =
-            bench.engine.forClaude(bench.engine.beginCommand(origin, "hello")!!)
+            bench.engine.forModel(bench.engine.beginCommand(origin, "hello")!!)
         assertEquals(Tools.names, offered(Origin.VOICE).tools)
         assertEquals("hello", offered(Origin.VOICE).words)
         assertTrue(offered(Origin.APP).tools.none { it in Tools.needYes })
 
         val session = bench.engine.beginCommand(Origin.VOICE, "hello", mediaWasPlaying = true)!!
-        assertTrue(bench.engine.forClaude(session).problem != null)
+        assertTrue(bench.engine.forModel(session).problem != null)
         bench.engine.stop()
-        assertTrue(bench.engine.forClaude(session).problem != null)
+        assertTrue(bench.engine.forModel(session).problem != null)
     }
 
     @Test fun `a command stays alive while it is used, but not forever`() {

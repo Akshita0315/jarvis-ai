@@ -67,6 +67,22 @@ class SafetyActivity : Activity() {
         )
         button("Choose apps") { chooseApps() }
 
+        text(
+            if (store.usesAppsFreely) {
+                "In those apps, JARVIS opens pages and searches without asking. It still asks " +
+                    "before anything else, and never buys, sells, pays or deletes."
+            } else {
+                "In those apps, JARVIS asks before every tap and before it types."
+            },
+        )
+        if (store.usesAppsFreely) {
+            button("Ask before every tap") { store.usesAppsFreely = false; showControls() }
+        } else {
+            button("Use apps without asking each time") {
+                verify { store.usesAppsFreely = true; showControls() }
+            }
+        }
+
         text("See how JARVIS asks before it sends or calls. Nothing is sent.")
         button("Practise a confirmation") {
             safety.engine.practise { say(it.message ?: "You confirmed. Nothing was sent.") }

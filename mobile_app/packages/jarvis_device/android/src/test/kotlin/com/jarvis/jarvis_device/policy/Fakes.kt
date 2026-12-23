@@ -8,6 +8,7 @@ internal class FakeStore : SafetyStore {
     override var dryRun = false
     override var allowedApps = setOf("com.whatsapp")
     override var limitHistory = ""
+    override var usesAppsFreely = false
 }
 
 internal class FakeLog : ActivityLog {
@@ -169,6 +170,7 @@ internal class FakeScreen : ScreenAccess {
     override fun tap(element: ScreenElement) =
         record("tap ${element.label}").also { if (it) onTap(element) }
     override fun type(element: ScreenElement, text: String) = record("type ${element.label}: $text")
+    override fun search(element: ScreenElement) = record("search ${element.label}")
     override fun scroll(direction: Direction) = record("scroll ${direction.name}")
     override fun takeScreenshot() = record("screenshot")
     override fun press(key: GlobalKey) = record("press ${key.name}")
@@ -215,7 +217,7 @@ internal class Bench(
     val memories = Memories({ savedMemories }, { savedMemories = it })
 
     val engine = PolicyEngine(
-        store, log, Resolver(gate(), phone, phone, notificationControl()::newestFrom) { locked }, this,
+        store, log, gate(), Resolver(gate(), phone, phone, notificationControl()::newestFrom) { locked }, this,
         ActionRunner(
             phone, screenControl(), notificationControl(),
             ChatControl(gate(), phone, screen, { store.stopped }, ::later), memories,

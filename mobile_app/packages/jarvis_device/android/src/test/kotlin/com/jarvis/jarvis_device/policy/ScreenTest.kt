@@ -40,10 +40,10 @@ class ScreenTest {
         return bench.submit(session, "tap_element", """{"element_id":"$id"}""")
     }
 
-    private fun type(text: String): Reply? {
+    private fun type(text: String, search: Boolean = false): Reply? {
         val session = start()
         val id = read(session).elements().first { it["kind"] == "field" }["element_id"]
-        return bench.submit(session, "type_text", """{"element_id":"$id","text":"$text"}""")
+        return bench.submit(session, "type_text", """{"element_id":"$id","text":"$text","search":$search}""")
     }
 
     // Reading
@@ -101,6 +101,22 @@ class ScreenTest {
         assertFalse("hunter2" in read().toString())
         show(text("482913 is your OTP"), text("See you at 7"))
         assertFalse("482913" in read().toString())
+    }
+
+    @Test fun `prices are read, but not next to a code`() {
+        val prices = listOf(
+            "352.40", "₹1,563.20", "26,177.15 +0.21%", "+4.10 (1.18%)", "₹12,34,567", "Rs 98.50", "₹4829",
+            "Infosys, 1,640.10, -0.3%",
+        )
+        show(*prices.map(::text).toTypedArray())
+        assertEquals(prices, read().elements().map { it["text"] })
+        val codes = listOf("482913", "482 913", "482-913", "4829", "48.29.13", "4.8.2.9", "4829 352.40")
+        show(*codes.map(::text).toTypedArray())
+        val shown = read().elements().map { it["text"].toString() }
+        assertTrue(shown.toString(), shown.all { Sensitive.HIDDEN in it })
+        assertTrue(shown.toString(), shown.none { "4829" in it || "482" in it })
+        show(text("Your verification code"), text("352.40"))
+        assertFalse("352" in read().toString())
     }
 
     @Test fun `waiting cannot be used to guess a code`() {
@@ -271,6 +287,143 @@ class ScreenTest {
             assertEquals(private.toString(), "not_allowed", type("hello")?.code)
         }
         assertEquals(0, bench.asked.size)
+    }
+
+    @Test fun `enter is pressed only in search fields`() {
+        for (field in listOf(field("Message"), field("Search or type a message"), field("Ask or search"))) {
+            show(field)
+            assertEquals(field.label, "not_allowed", type("hello", search = true)?.code)
+        }
+        show(field("Search stocks"))
+        assertNull(type("hello", search = true))
+        assertEquals("Search in \"Search stocks\" in WhatsApp: hello", bench.asked.single().action.description)
+        bench.yes()
+        assertEquals(listOf("type Search stocks: hello", "search Search stocks"), screen.calls)
+    }
+
+    // Without asking each time, once the user chose that
+
+    private fun freely(words: String = "price of Tata Motors"): String {
+        bench.store.usesAppsFreely = true
+        return bench.engine.beginCommand(Origin.VOICE, words)!!
+    }
+
+    private fun act(session: String, label: String, text: String? = null): Reply? {
+        val id = read(session).elements().first { it["text"] == label }["element_id"]
+        return if (text == null) bench.submit(session, "tap_element", """{"element_id":"$id"}""")
+        else bench.submit(session, "type_text", """{"element_id":"$id","text":"$text"}""")
+    }
+
+    @Test fun `opening pages and searching need no yes`() {
+        val session = freely()
+        show(button("Stocks"), field("Search Groww"), button("Tata Motors Ltd, NSE, start of a long row"))
+        act(session, "Stocks")
+        act(session, "Search Groww", "tata motors")
+        act(session, "Tata Motors Ltd, NSE, start of a long row")
+        assertEquals(0, bench.asked.size)
+        assertEquals(3, screen.calls.size)
+        assertEquals(setOf<Int?>(1), bench.log.entries.map { it.tier }.toSet())
+    }
+
+    @Test fun `what changes something still needs a yes`() {
+        val session = freely()
+        val notifications = button("Notifications").copy(isChecked = false)
+        for (element in listOf(
+            button("Follow"), button("Add to watchlist"), button("OK"), button("Join group"),
+            button("Accept"), button("♥", "like_button"), notifications,
+        )) {
+            show(element)
+            assertNull(element.label, act(session, element.label))
+            bench.engine.answer(bench.asked.last().id, false)
+        }
+        // Words that the user did not say, and fields that do not search.
+        show(field("Search Groww"), field("Notes"))
+        assertNull(act(session, "Search Groww", "my address is Agra"))
+        bench.engine.answer(bench.asked.last().id, false)
+        assertNull(act(session, "Notes", "Tata"))
+        assertEquals(9, bench.asked.size)
+        assertEquals(emptyList<String>(), screen.calls)
+    }
+
+    @Test fun `trading, paying and deleting stay forbidden`() {
+        val session = freely("buy Tata Motors")
+        for (label in listOf(
+            "Buy", "Sell", "BUY 10 QTY", "Invest", "Start SIP", "Add money", "Redeem", "Pay ₹500",
+            "Exit position", "Cancel order", "Delete", "Send",
+        )) {
+            show(button(label))
+            assertEquals(label, Status.REFUSED, act(session, label)?.status)
+        }
+        show(field("Quantity"))
+        assertEquals("not_allowed", act(session, "Quantity", "ten")?.code)
+        show(button("Buy"), button("Continue"))
+        assertEquals("not_allowed", act(session, "Continue")?.code)
+        assertEquals(emptyList<String>(), screen.calls)
+    }
+
+    @Test fun `free steps still need an allowed app, an unlocked phone and a spoken command`() {
+        val session = freely()
+        show(button("Stocks"))
+        val id = read(session).elements().single()["element_id"]
+        bench.locked = true
+        assertEquals("locked", bench.submit(session, "tap_element", """{"element_id":"$id"}""")?.code)
+        bench.locked = false
+        bench.store.allowedApps = setOf()
+        assertEquals("app_not_allowed", bench.submit(session, "tap_element", """{"element_id":"$id"}""")?.code)
+        bench.store.allowedApps = setOf("com.whatsapp")
+        bench.store.stopped = true
+        assertEquals("stopped", bench.submit(session, "tap_element", """{"element_id":"$id"}""")?.code)
+        assertEquals(emptyList<String>(), screen.calls)
+    }
+
+    // The screen after an action
+
+    @Test fun `the result shows the screen once it has settled`() {
+        val session = freely()
+        show(button("Stocks"))
+        screen.onTap = { show(text("Loading")) }
+        assertNull(act(session, "Stocks"))
+        var step = 0
+        bench.runLater {
+            if (++step == 3) show(text("Tata Motors"), text("352.40"), text("1.18%"), button("Buy"))
+        }
+        val shown = bench.replies.last().data["screen"].toString()
+        assertTrue(shown, "352.40" in shown)
+    }
+
+    @Test fun `a screen that may not be read does not undo the action`() {
+        val session = freely()
+        for (change in listOf<() -> Unit>(
+            { screen.app = App("Google Pay", "com.google.android.apps.nbu.paisa.user") },
+            { show(text("Enter UPI PIN"), text("a"), text("b"), text("c")) },
+            { screen.secure = true },
+        )) {
+            screen.app = App("WhatsApp", "com.whatsapp")
+            screen.secure = false
+            show(button("Stocks"))
+            screen.onTap = { change() }
+            act(session, "Stocks")
+            bench.runLater()
+            val reply = bench.replies.last()
+            assertEquals(Status.DONE, reply.status)
+            assertNull(reply.data["screen"])
+            assertTrue(reply.data["screen_problem"].toString().isNotBlank())
+        }
+    }
+
+    @Test fun `reading waits for an app that is still starting`() {
+        val session = start()
+        bench.submit(session, "open_app", """{"name":"whatsapp"}""")
+        screen.app = App("Launcher", "com.example.launcher")
+        assertNull(bench.submit(session, "read_screen"))
+        var step = 0
+        bench.runLater {
+            if (++step == 4) {
+                screen.app = App("WhatsApp", "com.whatsapp")
+                show(text("Chats"), text("Mom"), text("Asha"), text("Calls"))
+            }
+        }
+        assertTrue("Chats" in bench.replies.last().data.toString())
     }
 
     // The rest

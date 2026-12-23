@@ -276,7 +276,7 @@ data class PolicyResult (
 }
 
 /**
- * What may be sent to Claude about a command: either [problem], written to be
+ * What may be sent to the language model about a command: either [problem], written to be
  * spoken, or the rest.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -284,6 +284,8 @@ data class PolicyResult (
 data class SmartRequest (
   val words: String,
   val tools: List<String>,
+  /** The names of the apps the user allowed. */
+  val apps: List<String>,
   val locked: Boolean,
   val problem: String? = null
 )
@@ -292,15 +294,17 @@ data class SmartRequest (
     fun fromList(pigeonVar_list: List<Any?>): SmartRequest {
       val words = pigeonVar_list[0] as String
       val tools = pigeonVar_list[1] as List<String>
-      val locked = pigeonVar_list[2] as Boolean
-      val problem = pigeonVar_list[3] as String?
-      return SmartRequest(words, tools, locked, problem)
+      val apps = pigeonVar_list[2] as List<String>
+      val locked = pigeonVar_list[3] as Boolean
+      val problem = pigeonVar_list[4] as String?
+      return SmartRequest(words, tools, apps, locked, problem)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       words,
       tools,
+      apps,
       locked,
       problem,
     )
@@ -313,19 +317,20 @@ data class SmartRequest (
       return true
     }
     val other = other as SmartRequest
-    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
+    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.words)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.tools)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.apps)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.locked)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.problem)
     return result
   }
   override fun toString(): String {
-    return "SmartRequest(words=$words, tools=$tools, locked=$locked, problem=$problem)"
+    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, problem=$problem)"
   }
 }
 private open class DeviceApiPigeonCodec : StandardMessageCodec() {
@@ -391,7 +396,7 @@ interface JarvisDeviceApi {
    * Send only what this returns, never the words themselves: it holds back
    * codes and passwords.
    */
-  fun forClaude(session: String): SmartRequest
+  fun forModel(session: String): SmartRequest
   /** Speaks part of a reply to a spoken command that is still arriving. */
   fun say(session: String, sentence: String)
   /**
@@ -400,9 +405,9 @@ interface JarvisDeviceApi {
    * The answer cannot confirm anything.
    */
   fun ask(session: String, question: String, callback: (Result<String?>) -> Unit)
-  /** The user's own key for Claude, which is stored encrypted. */
-  fun readClaudeKey(): String?
-  fun saveClaudeKey(key: String?)
+  /** The user's own key for the language model, which is stored encrypted. */
+  fun readAiKey(): String?
+  fun saveAiKey(key: String?)
   fun stopEverything()
   /** Opens the native screen with the kill switch, dry run, apps and log. */
   fun openSafety()
@@ -467,13 +472,13 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forClaude$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forModel$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val sessionArg = args[0] as String
             val wrapped: List<Any?> = try {
-              listOf(api.forClaude(sessionArg))
+              listOf(api.forModel(sessionArg))
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
             }
@@ -524,11 +529,11 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readClaudeKey$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readAiKey$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
-              listOf(api.readClaudeKey())
+              listOf(api.readAiKey())
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
             }
@@ -539,13 +544,13 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveClaudeKey$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveAiKey$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val keyArg = args[0] as String?
             val wrapped: List<Any?> = try {
-              api.saveClaudeKey(keyArg)
+              api.saveAiKey(keyArg)
               listOf(null)
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)

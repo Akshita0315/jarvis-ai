@@ -938,7 +938,7 @@
     },
     {
       "name": "tap_element",
-      "description": "Tap a control on the current screen. Read the screen first.",
+      "description": "Tap a control on the current screen. The result shows the screen afterwards.",
       "platforms": [
         "android"
       ],
@@ -950,7 +950,7 @@
         "properties": {
           "element_id": {
             "type": "string",
-            "description": "Id from the latest read_screen.",
+            "description": "Id from the newest screen.",
             "minLength": 1
           }
         },
@@ -962,7 +962,7 @@
     },
     {
       "name": "type_text",
-      "description": "Fill a text field, replacing what is in it. It cannot fill in passwords, PINs or codes.",
+      "description": "Fill a text field, replacing what is in it. The result shows the screen afterwards. It cannot fill in passwords, PINs or codes.",
       "platforms": [
         "android"
       ],
@@ -974,7 +974,7 @@
         "properties": {
           "element_id": {
             "type": "string",
-            "description": "Id of a field from the latest read_screen.",
+            "description": "Id of a field from the newest screen.",
             "minLength": 1
           },
           "text": {
@@ -982,6 +982,10 @@
             "description": "Text to enter.",
             "minLength": 1,
             "maxLength": 1000
+          },
+          "search": {
+            "type": "boolean",
+            "description": "True to also press the search key afterwards. Only for search fields, and only if results do not appear by themselves."
           }
         },
         "required": [
@@ -993,7 +997,7 @@
     },
     {
       "name": "scroll",
-      "description": "Scroll the current screen. Read the screen again afterwards.",
+      "description": "Scroll the current screen. The result shows the screen afterwards.",
       "platforms": [
         "android"
       ],

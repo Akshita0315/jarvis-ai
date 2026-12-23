@@ -11,16 +11,11 @@ class SpokenCommands extends VoiceCommands {
 
   @override
   Future<String> handle(String session, String words) async {
-    var hasSpoken = false;
     final reply = await _router.run(
       session,
       words,
-      onSentence: (sentence) {
-        hasSpoken = true;
-        _device.say(session, sentence);
-      },
+      onProgress: (sentence) => _device.say(session, sentence),
     );
-    // Whatever was already said is not said again.
-    return reply.ok && hasSpoken ? '' : reply.text;
+    return reply.text;
   }
 }

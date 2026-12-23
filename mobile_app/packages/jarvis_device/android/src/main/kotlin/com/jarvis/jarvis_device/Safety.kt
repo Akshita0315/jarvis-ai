@@ -38,8 +38,8 @@ internal class Safety private constructor(private val context: Context) {
     private val isLocked: () -> Boolean =
         context.getSystemService(KeyguardManager::class.java)::isKeyguardLocked
 
-    /** The user's own key for Claude, if they added one. */
-    val claudeKey = SecretStore(context, "claude_key")
+    /** The user's own key for the language model, if they added one. */
+    val aiKey = SecretStore(context, "nvidia_key")
 
     private val savedMemories = SecretStore(context, "memories")
     val memories = Memories({ savedMemories.value }, { savedMemories.value = it })
@@ -49,6 +49,7 @@ internal class Safety private constructor(private val context: Context) {
 
     val engine = PolicyEngine(
         store, log,
+        apps = apps,
         resolver = Resolver(apps, phone, phone, notifications::newestFrom, isLocked),
         confirmer = ScreenConfirmer(context),
         runner = ActionRunner(
@@ -168,6 +169,9 @@ private class PreferencesStore(context: Context) : SafetyStore {
     override var allowedApps: Set<String>
         get() = saved.getStringSet("allowed_apps", null)?.toSet().orEmpty()
         set(value) = save { putStringSet("allowed_apps", value) }
+    override var usesAppsFreely: Boolean
+        get() = saved.getBoolean("uses_apps_freely", false)
+        set(value) = save { putBoolean("uses_apps_freely", value) }
     override var limitHistory: String
         get() = saved.getString("limit_history", null).orEmpty()
         set(value) = save { putString("limit_history", value) }

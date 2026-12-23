@@ -6,7 +6,7 @@ import 'router/command_matcher.dart';
 import 'router/command_router.dart';
 import 'router/fast_path.dart';
 import 'setup_item.dart';
-import 'smart/claude.dart';
+import 'smart/nvidia.dart';
 import 'smart/smart_path.dart';
 import 'tools/tool_catalog.dart';
 import 'tools/tool_executor.dart';
@@ -15,7 +15,7 @@ import 'voice.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = JarvisDeviceApi();
-  final client = ClaudeClient();
+  final client = NvidiaClient();
   final executor = ToolExecutor(device);
   runApp(
     JarvisApp(
@@ -32,7 +32,7 @@ Future<void> main() async {
 
 Future<CommandRouter> _router(
   JarvisDeviceApi device,
-  ClaudeClient client,
+  NvidiaClient client,
 ) async {
   final executor = ToolExecutor(device);
   final catalog = await ToolCatalog.load();
@@ -49,7 +49,7 @@ Future<CommandRouter> _router(
 Future<void> voiceMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = JarvisDeviceApi();
-  final router = await _router(device, ClaudeClient());
+  final router = await _router(device, NvidiaClient());
   VoiceCommands.setUp(SpokenCommands(device, router));
 }
 

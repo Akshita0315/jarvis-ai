@@ -3,7 +3,8 @@ import '../tools/tool_executor.dart';
 import 'fast_path.dart';
 import 'reply.dart';
 
-/// Answers a command offline when a phrase matches, and with Claude otherwise.
+/// Answers a command offline when a phrase matches, and with the language model
+/// otherwise.
 class CommandRouter {
   CommandRouter(this._executor, this._fastPath, this._smartPath);
 
@@ -25,18 +26,22 @@ class CommandRouter {
   Future<Reply> run(
     String session,
     String text, {
-    void Function(String sentence)? onSentence,
+    void Function(String sentence)? onProgress,
   }) async {
+    // "Search Infosys on Groww" is about the app, not a search on the web.
+    if (_fastPath.isWebSearch(text) && await _smartPath.isForApp(session)) {
+      return _smartPath.run(session, onProgress: onProgress);
+    }
     final fast = await _fastPath.run(session, text);
     if (fast != null) {
-      // Claude may know who "my sister" is, or what was meant.
-      final couldHelp = _claudeCouldHelp.contains(fast.code);
+      // The language model may know who "my sister" is, or what was meant.
+      final couldHelp = _modelCouldHelp.contains(fast.code);
       if (!couldHelp || !await _smartPath.isReady) {
         return (text: fast.text, ok: fast.ok);
       }
     }
-    return _smartPath.run(session, onSentence: onSentence);
+    return _smartPath.run(session, onProgress: onProgress);
   }
 
-  static const _claudeCouldHelp = {'contact_not_found', 'app_not_found'};
+  static const _modelCouldHelp = {'contact_not_found', 'app_not_found'};
 }

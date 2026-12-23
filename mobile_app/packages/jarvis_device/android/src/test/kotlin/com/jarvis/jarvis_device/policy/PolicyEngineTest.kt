@@ -386,6 +386,7 @@ class PolicyEngineTest {
         )) {
             assertEquals(spoken, label, AppGate.bestMatch(spoken, apps)?.label)
         }
+        assertNull(AppGate.bestMatch("tata motors on youtube", apps))
         assertNull(AppGate.bestMatch("netflix", apps))
         assertNull(AppGate.bestMatch("?", apps))
     }

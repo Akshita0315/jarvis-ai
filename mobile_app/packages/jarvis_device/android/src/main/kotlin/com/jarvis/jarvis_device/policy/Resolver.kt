@@ -36,7 +36,7 @@ internal class Resolver(
         )
         is TypeText -> action.copy(
             target = seen(action.elementId, session)
-                .also { ScreenRules.checkType(it.element, action.text) },
+                .also { ScreenRules.checkType(it.element, action.text, action.search) },
         )
         is ListNotifications -> action.copy(app = action.name?.let(apps::find))
         is OpenNotification -> action.copy(

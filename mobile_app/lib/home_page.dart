@@ -1,11 +1,11 @@
 import 'package:jarvis_device/jarvis_device.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'claude_page.dart';
+import 'ai_page.dart';
 import 'command_box.dart';
 import 'router/command_router.dart';
 import 'setup_item.dart';
-import 'smart/claude.dart';
+import 'smart/nvidia.dart';
 import 'tools/tool_executor.dart';
 
 class HomePage extends StatefulWidget {
@@ -21,7 +21,7 @@ class HomePage extends StatefulWidget {
   final JarvisDeviceApi device;
   final ToolExecutor executor;
   final CommandRouter router;
-  final ClaudeClient client;
+  final NvidiaClient client;
   final List<SetupItem> setup;
 
   @override
@@ -35,7 +35,7 @@ class _HomePageState extends State<HomePage> {
   String? _error;
   bool _stopped = false;
   bool _listening = false;
-  bool _hasClaude = false;
+  bool _hasAi = false;
 
   @override
   void initState() {
@@ -59,13 +59,13 @@ class _HomePageState extends State<HomePage> {
     final granted = [for (final item in widget.setup) await item.isGranted()];
     await widget.device.appOpened();
     final listening = await widget.device.isListening();
-    final hasClaude = await widget.device.readClaudeKey() != null;
+    final hasAi = await widget.device.readAiKey() != null;
     if (!mounted) return;
     setState(() {
       _granted = granted;
       _stopped = session == null;
       _listening = listening;
-      _hasClaude = hasClaude;
+      _hasAi = hasAi;
       _error = result is ToolFailure ? result.message : null;
       _status = result is ToolSuccess ? result.data : null;
     });
@@ -94,11 +94,10 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openClaude() async {
+  Future<void> _openAi() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            ClaudePage(device: widget.device, client: widget.client),
+        builder: (_) => AiPage(device: widget.device, client: widget.client),
       ),
     );
     await _refresh();
@@ -149,13 +148,11 @@ class _HomePageState extends State<HomePage> {
             ),
             ListTile(
               leading: const Icon(Icons.auto_awesome),
-              title: const Text('Claude (optional)'),
+              title: const Text('Understand my own words'),
               subtitle: Text(
-                _hasClaude
-                    ? 'Understands commands in your own words'
-                    : 'Off. JARVIS works without it',
+                _hasAi ? 'On, with your NVIDIA key' : 'Off. Add your NVIDIA key; until then only set phrases work',
               ),
-              onTap: _openClaude,
+              onTap: _openAi,
             ),
             CommandBox(router: widget.router, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),

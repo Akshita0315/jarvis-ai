@@ -13,9 +13,10 @@ internal class Reply(
 )
 
 /** Either [problem], written to be spoken, or the rest. */
-internal class ClaudeRequest(
+internal class ModelRequest(
     val words: String = "",
     val tools: Set<String> = emptySet(),
+    val apps: List<String> = emptyList(),
     val isLocked: Boolean = true,
     val problem: String? = null,
 )
@@ -43,6 +44,7 @@ internal class Confirmation(
 internal class PolicyEngine(
     private val store: SafetyStore,
     private val log: ActivityLog,
+    private val apps: AppGate,
     private val resolver: Resolver,
     private val confirmer: Confirmer,
     private val runner: ActionRunner,
@@ -88,10 +90,10 @@ internal class PolicyEngine(
     fun isAlive(sessionId: String) = sessions[sessionId]?.isAlive(uptime()) ?: false
 
     /**
-     * What may be sent to Claude about a command. Its words come from
+     * What may be sent to the language model about a command. Its words come from
      * here, so that a code or password in them never leaves the phone.
      */
-    fun forClaude(sessionId: String): ClaudeRequest {
+    fun forModel(sessionId: String): ModelRequest {
         val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) }
         val problem = when {
             session == null -> STOPPED.takeIf { store.stopped } ?: "That command has ended."
@@ -99,8 +101,8 @@ internal class PolicyEngine(
             session.mediaWasPlaying -> MEDIA_PLAYING
             else -> null
         }
-        if (problem != null) return ClaudeRequest(problem = problem)
-        return ClaudeRequest(session!!.words, session.tools, isLocked())
+        if (problem != null) return ModelRequest(problem = problem)
+        return ModelRequest(session!!.words, session.tools, apps.allowed(), isLocked())
     }
 
     /**
@@ -148,7 +150,7 @@ internal class PolicyEngine(
     }
 
     private fun consider(action: Action, session: CommandSession, reply: (Reply) -> Unit) {
-        if (session.tierOf(action) != Tier.CONFIRM) return run(action, session, false, reply)
+        if (tierOf(action, session) != Tier.CONFIRM) return run(action, session, false, reply)
 
         if (session.origin == Origin.APP) {
             throw ToolError("needs_voice", "That needs your spoken command, not a typed one.")
@@ -163,6 +165,13 @@ internal class PolicyEngine(
             pending = null
             throw error
         }
+    }
+
+    /** The user may allow ordinary steps in the chosen apps without a question. */
+    private fun tierOf(action: Action, session: CommandSession): Tier {
+        val isFree = store.usesAppsFreely && session.origin == Origin.VOICE &&
+            ScreenRules.isOrdinary(action, session.words)
+        return if (isFree) Tier.REVERSIBLE else session.tierOf(action)
     }
 
     /** Whether a question is waiting for the user. */
@@ -242,7 +251,7 @@ internal class PolicyEngine(
     private fun run(
         action: Action, session: CommandSession, confirmed: Boolean, reply: (Reply) -> Unit,
     ) {
-        val needsYes = session.tierOf(action) == Tier.CONFIRM
+        val needsYes = tierOf(action, session) == Tier.CONFIRM
         check(confirmed || !needsYes)
         val dryRun = store.dryRun
         val outcomeSoFar = if (dryRun) Outcome.DRY_RUN else Outcome.STARTED
@@ -309,7 +318,7 @@ internal class PolicyEngine(
         time = clock(),
         tool = tool,
         summary = action?.summary.orEmpty(),
-        tier = action?.let { (session?.tierOf(it) ?: it.tier).number },
+        tier = action?.let { (session?.let { s -> tierOf(it, s) } ?: it.tier).number },
         origin = session?.origin,
         confirmed = confirmed,
         outcome = outcome,

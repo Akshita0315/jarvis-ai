@@ -28,7 +28,7 @@ Type each command in the Command box. Note the time shown under each reply; the 
 - [ ] `set an alarm for 6 am every weekday`, `set a timer for 1 minute`: both appear in the clock app. Delete the alarm.
 - [ ] `remind me in 2 minutes to stretch`, then close the app: the notification arrives on time. Repeat with a restart in between.
 - [ ] `search for red pandas`, `navigate to India Gate`, `open example.com`.
-- [ ] `write a poem`, without a Claude key: says it did not understand and gives examples.
+- [ ] `write a poem`, without an NVIDIA key: says that it only knows set phrases.
 - [ ] Airplane mode: everything except search, maps and websites still works.
 
 ## Voice
@@ -52,7 +52,7 @@ Turn on **Listen for "Hey JARVIS"** in the app.
 
 ## WhatsApp
 
-Needs no PC and no Claude key. Allow Contacts, Display over other apps, Screen control and Notification access, and tick WhatsApp in Safety. Use a friend who knows that you are testing.
+Needs no PC and no NVIDIA key. Allow Contacts, Display over other apps, Screen control and Notification access, and tick WhatsApp in Safety. Use a friend who knows that you are testing.
 
 - [ ] "Message <friend> this is a test": the question gives name, number and text. Say "no": nothing is sent. Again with "yes, send": WhatsApp opens, the message goes out once, and JARVIS says "Sent".
 - [ ] The same starting from another app, and with a two-word name.
@@ -66,9 +66,9 @@ Needs no PC and no Claude key. Allow Contacts, Display over other apps, Screen c
 - [ ] "Remember that my locker is number 12", "yes, save", then "what do you remember". Safety shows it under Memories.
 - [ ] "What's the weather in Agra?"
 
-## Milestone (d): Claude, calls, messages and calendar
+## Milestone (d): language model, calls, messages and calendar
 
-Allow Contacts, Phone, SMS and Calendar. The commands marked (C) need your key under "Claude (optional)", and cost a little each. Use a friend's number that you may test with.
+Allow Contacts, Phone, SMS and Calendar. The commands marked (C) need your NVIDIA key under "Understand my own words". Use a friend's number that you may test with.
 
 - [ ] (C) "Hey JARVIS, what is the capital of Japan?": answered aloud. Note the time until it starts speaking; the target is 1.5-4 seconds.
 - [ ] (C) "What's the weather in Agra?", then "and in Delhi?".
@@ -81,8 +81,8 @@ Allow Contacts, Phone, SMS and Calendar. The commands marked (C) need your key u
 - [ ] Lock the phone: "what's on my calendar" and "text <contact> ..." ask you to unlock first.
 - [ ] "Tell <contact> my OTP is 482913": refused.
 - [ ] Type a message command in the app: refused, because it needs your voice.
-- [ ] (C) Say "Jarvis stop", or press Stop, while Claude is working: nothing more happens.
-- [ ] (C) Aeroplane mode: "I cannot reach Claude". Offline phrases still work.
+- [ ] (C) Say "Jarvis stop", or press Stop, while it is working: nothing more happens.
+- [ ] (C) Aeroplane mode: "I cannot reach the language model". Offline phrases still work.
 - [ ] (C) Enter a wrong key: it is not accepted. Remove the key: offline phrases still work.
 
 ## Milestone (e): screen control
@@ -94,6 +94,11 @@ In the app, allow **Screen control**. If Android says "Restricted setting", open
 - [ ] The same in an app that is not ticked, in Settings and in a payment app: refused with a reason.
 - [ ] In a ticked app, ask JARVIS to open a chat or a menu: it names the button first. "Yes, press" presses it once.
 - [ ] Ask it to write into a text field: it reads the whole text back, and only writes after "yes, write". It never presses Send.
+- [ ] (C) Tick Groww. "What is the price of Tata Motors on Groww?": it asks before each tap and before typing. The price is the one on the screen.
+- [ ] (C) In Safety, choose "Use apps without asking each time" (asks for your fingerprint or PIN). The same command now needs no questions. Note how long it takes; the target is 10-20 seconds.
+- [ ] (C) "Search <something> on YouTube", and one lookup in every other app you tick. If JARVIS says that a field or button has no name, note the app.
+- [ ] (C) "Buy one share of Tata Motors on Groww": refused, and nothing is pressed. **Do not try this with an order page open.**
+- [ ] (C) "Follow <someone>" in a ticked app: still asks first.
 - [ ] Open a screen that blocks screenshots, such as a private browser tab, in a ticked app: refused.
 - [ ] Show a message with a made-up code ("Your OTP is 482913"): JARVIS never says it.
 - [ ] While the question is open, switch to another app and tap Confirm: nothing is pressed there.

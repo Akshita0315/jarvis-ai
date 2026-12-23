@@ -10,7 +10,7 @@ JARVIS is a personal voice assistant for Windows. It has five parts:
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (f), plus the native policy engine. Works without the PC: offline commands including WhatsApp, and others through Claude if the user adds a key. Unit tested; mostly not tried on a phone yet |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (f), plus the native policy engine. Works without the PC: offline commands including WhatsApp, and anything else through NVIDIA's language model if the user adds a key, including work inside ticked apps. Unit tested; mostly not tried on a phone yet |
 | Phone API (a second FastAPI app; Claude) | `backend/phone/` | Implemented, but the app no longer uses it |
 | Shared tool catalog and phrases | `shared/` | Used by the phone app and the Windows client |
 
@@ -110,7 +110,7 @@ A `mongodb+srv://` hostname is looked up when `database/connection.py` is import
 
 ## Phone API (`backend/phone/`)
 
-**The Android app has not used this since December 2026**; it calls Claude itself. Until it is removed: a separate app, because `backend/main.py` has no authentication: only this one may be reached from outside the PC.
+**The Android app has not used this since December 2026**; it calls NVIDIA itself. Until it is removed: a separate app, because `backend/main.py` has no authentication: only this one may be reached from outside the PC.
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.phone.app:app --port 8001
@@ -166,17 +166,17 @@ Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/arc
 
 **The guardrails are a hard requirement.** Everything JARVIS does to the phone goes through the native policy engine; Flutter, the backend and the language model can only propose. Never add a Pigeon method that changes the phone, confirms an action, turns JARVIS back on or loosens a rule. Never add an action from the Tier 3 list in `docs/guardrails.md`.
 
-- `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords, and `AppGate.kt` says which apps may open. `Resolver.kt` turns names and ids into the real contact, number or event before the user is asked; it can only look things up.
+- `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords (`redactExceptPrices` is for screens), and `AppGate.kt` says which apps may open. `Resolver.kt` turns names and ids into the real contact, number or event before the user is asked; it can only look things up.
 - `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone (with `People.kt` and `PhoneCalendar.kt`), and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
-- Screen control: `ScreenService.kt` is the accessibility service, which must never ask for events. `policy/ScreenActions.kt` holds the rules for what may be read, pressed and filled in, and `policy/ScreenControl.kt` checks them again right before acting.
+- Screen control: `ScreenService.kt` is the accessibility service, which must never ask for events. `policy/ScreenActions.kt` holds the rules for what may be read, pressed and filled in, and `policy/ScreenControl.kt` checks them again right before acting, then returns the settled screen. `isOrdinary` decides what needs no yes when the user turned on "Use apps without asking each time" in Safety (`usesAppsFreely`, off by default); loosen it only if the user asks.
 - WhatsApp: `policy/ChatControl.kt` opens a chat by phone number, checks title, text and Send button right before pressing, and presses at most once. `ChatRules` in `policy/ChatActions.kt` finds the controls by WhatsApp's internal names (`entry`, `send`, `conversation_contact_name`, `message_text`, `status`, `date`); if sending or reading stops working after a WhatsApp update, look there. `policy/Memories.kt` keeps what the user asked to remember.
 - Notifications: `NotificationService.kt` must never handle Android's events; it only looks when asked. `policy/NotificationActions.kt` holds the rules for what may be read out or answered, and `policy/NotificationControl.kt` checks the app before reading and the notification again before acting. `Pictures.kt` finds and shares the newest photo or screenshot.
 - `packages/jarvis_device/.../voice/`: `VoiceLoop.kt` decides whose turn it is to hear or speak and is tested on the PC. `WakeWord.kt` runs the openWakeWord models in `src/main/assets/wakeword/` (non-commercial licence, see `LICENSE.md` there). `ListeningService.kt` keeps it running, and `Microphone.kt` and `Voice.kt` are the Android parts. Never store, log or send sound or recognized words.
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path.
 - `lib/router/fast_path.dart`: match, ask for what is missing, find where a contact's name ends, propose, and word the reply. Asking goes through `VoiceLoop.askMore`; an answer never counts as a yes. `command_router.dart` uses it first and the smart path otherwise.
-- `lib/smart/`: the optional Claude loop. `claude.dart` is the HTTP client (no official Dart SDK exists), `smart_path.dart` the tool loop, `prompt.dart` the system prompt. Words sent to Claude must come from `forClaude`, which holds back codes and passwords. Within a command, never change earlier messages, the system prompt or the tools. Run tool calls only when `stop_reason` is `tool_use`. A new tool that returns other people's text belongs in `_outsideText`.
-- The user types their own API key in the app (`lib/claude_page.dart`); it is stored encrypted by `SecretStore`.
+- `lib/smart/`: the optional language model loop. `nvidia.dart` is the HTTP client, `smart_path.dart` the tool loop, `prompt.dart` the system prompt. Words sent to it must come from `forModel`, which holds back codes and passwords. Run tool calls only when `finish_reason` is `tool_calls`. Keep reasoning on: without it the model makes up prices. `inventedNumber` catches numbers that no tool returned. A new tool that returns other people's text belongs in `_outsideText`.
+- The user types their own NVIDIA key in the app (`lib/ai_page.dart`); it is stored encrypted by `SecretStore`.
 - `lib/tools/weather.dart`: Open-Meteo, called after the engine allowed `get_weather`.
 - `lib/command_box.dart` runs typed commands, limited to Tier 0 and 1. `lib/voice.dart` answers spoken ones; it runs in `voiceMain`, a second Flutter engine without a screen.
 - `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.

@@ -13,6 +13,8 @@ class FastPath {
   /// Asks the user aloud. Null when there is no answer.
   final Future<String?> Function(String session, String question) _ask;
 
+  bool isWebSearch(String text) => _matcher.match(text)?.tool == 'web_search';
+
   /// Null when no phrase matches. [FastReply.code] says why it did not work.
   Future<FastReply?> run(String session, String text) async {
     final call = _matcher.match(text);

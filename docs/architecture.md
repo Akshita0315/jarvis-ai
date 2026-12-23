@@ -1,6 +1,6 @@
 # JARVIS phone control: architecture
 
-Control an Android phone by voice. The phone app works on its own: it needs no PC and no server. Set phrases run with no network. If the user adds a key for the Claude API, commands in other words go straight from the phone to Claude, which proposes tools that the phone runs.
+Control an Android phone by voice. The phone app works on its own: it needs no PC and no server. Set phrases run with no network. If the user adds an NVIDIA key, commands in other words go straight from the phone to a language model there, which proposes tools that the phone runs. It can also work through the screens of the apps the user ticked.
 
 **Status:** all milestones, (a) to (f), and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Optional voice matching is not built. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
 
@@ -12,7 +12,7 @@ flowchart TB
     mic["Mic service, wake word (c)"] --> stt["Speech to text (c)"]
     stt --> router["Fast-path router, Dart (b)"]
     router -->|match| engine["Policy engine, Kotlin"]
-    router -->|"no match, if there is a key"| client["Claude client, Dart (d)"]
+    router -->|"no match, if there is a key"| client["Language model client, Dart (d)"]
     client -->|proposed tool calls| engine
     engine -->|results| client
     engine --> controls["Phone controls, Kotlin (a)"]
@@ -22,8 +22,8 @@ flowchart TB
     win["Windows voice client"]
     api["Chat backend"]
   end
-  claude["Claude API"]
-  client <-->|"TLS + the user's own key"| claude
+  model["NVIDIA API"]
+  client <-->|"TLS + the user's own key"| model
   win -->|/chat| api
   catalog["shared/tools.json"] -.-> router
   catalog -.-> client
@@ -39,21 +39,24 @@ flowchart TB
 | Native plugin | `mobile_app/packages/jarvis_device/` | Phone controls, the Confirm and Safety screens, reminders. Interface defined with Pigeon |
 | Phrase grammar (b) | `shared/grammar.json` | Phrases mapped to tools. The Dart and Python matchers pass the same cases in `grammar_cases.json` |
 | Phone API | `backend/phone/` | **No longer used by the app.** The earlier server on the PC between phone and Claude |
-| Smart path (d) | `mobile_app/lib/smart/` | Optional. Sends the words to the Claude API, puts each proposed tool call to the engine, returns the results |
+| Smart path (d) | `mobile_app/lib/smart/` | Optional. Sends the words to NVIDIA's API, puts each proposed tool call to the engine, returns the results |
 | WhatsApp (f) | `policy/ChatActions.kt`, `policy/ChatControl.kt` | Sends and reads in one chat through WhatsApp's own screen |
 
 ### Decisions
 
 - **Wake word: openWakeWord.** Picovoice ended Porcupine's free tier on 30 June 2026 and has no personal plan. The "hey jarvis" model is the one the Windows client uses. It is licensed CC BY-NC-SA 4.0, so non-commercial use only. `WakeWord.kt` runs the same ONNX models with ONNX Runtime, and a test compares its scores with the Python version's.
 - **Speech to text: Android's on-device recognizer**, in Indian English, then US English if the phone lacks it. English only, by the user's choice (December 2026). It needs Android 12, hence `minSdk` 31. There is no cloud fallback yet; if one is added it must be off until the user turns it on. sherpa-onnx is the alternative behind the same interface (`Ears`).
-- **No PC (December 2026, the user's choice).** The phone used to need a server on the PC for anything beyond set phrases. Now messages, memories and weather work with set phrases, and Claude is called directly. There is no official Claude library for Dart, so `claude.dart` uses plain HTTPS.
-- **Claude only proposes tool calls.** The model is Claude Opus 5.6 at low effort; it requires 30-day data retention at Anthropic. If it declines a request, another Claude model may answer (`fallbacks: "default"`). Tools are not marked `strict`; the phone checks every call against the catalog's schema instead.
-- **One conversation per command.** Within a command, messages are only added, never changed, because Claude's reasoning is tied to them. The last six commands of the past 15 minutes are kept in the app's memory as plain text for follow-up questions, and left out while the phone is locked.
-- **Names, not numbers.** Claude gets contact names and an id that works only during that command. The phone turns the id into a number, and a number that the user did not say is refused.
+- **No PC (December 2026, the user's choice).** The phone used to need a server on the PC for anything beyond set phrases. Now messages, memories and weather work with set phrases, and the language model is called directly over plain HTTPS (`nvidia.dart`).
+- **NVIDIA instead of Claude (December 2026, the user's choice).** The model is `nvidia/nemotron-3.5-lightning-30b-a3b`, the one in the PC's `.env`. The user types the key in the app. NVIDIA's list of models accepts any key, so a key is checked with a tiny real request. Gemma E2B on the phone was considered: with about 1 GB of free memory it would be too slow and unreliable for working through screens.
+- **Reasoning stays on.** In tests with made-up screens, the model without it invented share prices; with it, all lookups were right. Instructions alone did not prevent this, so the code helps: `web_search` and `open_url` are left out when the user names an app, and an answer with a number of three or more digits that no tool returned is sent back once, then replaced by "I will not guess".
+- **The phone checks every tool call** against the catalog's schema, because the model does not guarantee it.
+- **One conversation per command.** The last six commands of the past 15 minutes are kept in the app's memory as plain text for follow-up questions, and left out while the phone is locked.
+- **Screens settle before they are read.** Apps load in steps, so JARVIS waits until the layout stops changing, but not for text: prices never stand still.
+- **Names, not numbers.** The language model gets contact names and an id that works only during that command. The phone turns the id into a number, and a number that the user did not say is refused.
 - **WhatsApp through its screen.** WhatsApp lets no app send or read. JARVIS opens the chat by phone number and finds the title, text box, Send button and messages by WhatsApp's internal names. A WhatsApp update can rename them; then JARVIS leaves Send to the user instead of guessing. New messages are read from notifications first, because opening a chat marks it as read.
 - **Questions for missing parts.** "Send a message to mom" is answered with "What should I say to mom?". The answer only completes the proposal; the usual confirmation still follows.
 - **Weather** comes from Open-Meteo, which gets the name of the place, and only after the engine allowed the call.
-- **The PC's `/chat` route stays on NVIDIA** and has nothing to do with the phone.
+- **The PC's `/chat` route** also uses NVIDIA, but has nothing to do with the phone.
 - **Dart keeps running in the background** through a Flutter engine owned by the microphone service (`voiceMain` in `lib/main.dart`), so routing logic is not written twice. Hearing, speaking and confirming are native, because Dart is not trusted with them.
 - **JARVIS takes turns:** the microphone is closed while it speaks, and every command needs the wake word. So it cannot hear itself, but it also cannot be interrupted by voice while speaking.
 
@@ -75,11 +78,11 @@ flowchart TB
 
 **Smart path (d):**
 1. The phone sends the transcript and the names of the tools this command may use. The engine provides both, and holds back words that contain a code or password.
-2. The app calls Claude with those tools' schemas, and checks each tool call against the schema.
+2. The app calls the language model with those tools' schemas, and checks each tool call against the schema.
 3. Each tool call goes to the policy engine, which refuses it or runs it, asking the user first if needed, and returns the result.
-4. This repeats until Claude answers, for at most 15 steps. The reply streams back and is spoken sentence by sentence.
+4. This repeats until the model answers, for at most 25 steps. JARVIS says "One moment" if it takes more than two.
 
-A tool call is run only from a complete reply. A request is tried again only if nothing of its reply was spoken or run.
+A tool call is run only from a complete reply. A request that failed is tried again, because nothing of it was run.
 
 ## Latency budget
 
@@ -92,6 +95,7 @@ Targets, not measurements. Each is measured on the real phone in the milestone s
 | Final transcript | 100-400 ms | c |
 | Fast path: transcript to action | < 300 ms | b |
 | Smart path: transcript to first action | 1.5-4 s | d |
+| Finding one fact in an app, about six steps | 10-20 s | e |
 
 From the end of speech, a fast-path command should feel like about one second. Exact matches on partial transcripts can shorten that.
 
@@ -104,7 +108,7 @@ Estimate: 1-2% per hour for always-on listening. Most of it is keeping the proce
 See [guardrails.md](guardrails.md). In addition:
 
 - Raw audio is never logged or stored.
-- Commands are not saved anywhere. Memories and the Claude key are encrypted on the phone with a key that cannot leave it.
+- Commands are not saved anywhere. Memories and the NVIDIA key are encrypted on the phone with a key that cannot leave it.
 - The routes in `backend/main.py` have no token, so **never** expose port 8000.
 
 ## Android limits
@@ -124,6 +128,6 @@ See [guardrails.md](guardrails.md). In addition:
 | a | Flutter app, native plugin, tool catalog, executor |
 | b | Fast-path commands, shared grammar, Windows assistant on the same matcher |
 | c | Wake word, speech to text, spoken replies |
-| d | Claude tool calling, calls, SMS, calendar, basic spoken confirmation |
+| d | Tool calling with a language model, calls, SMS, calendar, basic spoken confirmation |
 | e | Screen control through AccessibilityService |
 | f | Notifications, what is playing, sharing the newest photo or screenshot. Then: no PC, sending and reading in WhatsApp, memories on the phone |

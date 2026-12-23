@@ -24,6 +24,18 @@ internal object Sensitive {
         return if (words <= 4) CODE.replace(hidden, HIDDEN) else hidden
     }
 
+    /** [redact] for text on a screen, where 352.40 is a price and not a code. */
+    fun redactExceptPrices(text: String): String {
+        val plain = text.replace(PRICE_HERE, "")
+        val prices = PRICE.findAll(plain).map { it.value }.toList()
+        // A letter in place of each price, so that no code can reach across it.
+        val rest = redact(PRICE.replace(plain, PRICE_HERE))
+        // If one was hidden along with something else, it is unclear which.
+        if (rest.count { it in PRICE_HERE } != prices.size) return redact(text)
+        val left = prices.iterator()
+        return rest.map { if (it in PRICE_HERE) left.next() else it.toString() }.joinToString("")
+    }
+
     /** Whether [text] is about a code or password. */
     fun mentionsCode(text: String) =
         HARMLESS.replace(normal(text), " ").let { KEYWORD.containsMatchIn(it) || NAMED.containsMatchIn(it) }
@@ -86,6 +98,15 @@ internal object Sensitive {
 
     /** 4 to 8 digits in any script, possibly split up: 123 456, 12-34, 1*2*3*4. */
     private val CODE = Regex("$START\\p{Nd}(?:[^\\p{L}\\p{N}]{0,2}\\p{Nd}){3,7}$END")
+
+    private const val PRICE_HERE = "\uA000"
+
+    /** An amount with a currency sign, thousands separators or decimals. */
+    private val PRICE = Regex(
+        "(?<![\\p{L}\\p{N}.,-])(?:[₹$€£]\\s?[0-9][0-9,]*(?:\\.[0-9]{1,2})?" +
+            "|[0-9]{1,3}(?:,[0-9]{2,3})+(?:\\.[0-9]{1,2})?|[0-9]+\\.[0-9]{1,2})" +
+            "(?![\\p{L}\\p{N}]|[.,-][0-9])",
+    )
 
     /** A box with one or a few digits of a code, and nothing else. */
     private val FEW_DIGITS = Regex("^[^\\p{L}\\p{N}]*(?:\\p{Nd}[^\\p{L}\\p{N}]*){1,8}$")

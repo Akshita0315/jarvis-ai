@@ -4,7 +4,7 @@ import 'package:jarvis_mobile/router/command_matcher.dart';
 import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/router/reply.dart';
-import 'package:jarvis_mobile/smart/claude.dart';
+import 'package:jarvis_mobile/smart/nvidia.dart';
 import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
@@ -32,7 +32,7 @@ void main() {
     router = CommandRouter(
       executor,
       FastPath(matcher, executor, device.ask),
-      SmartPath(device, executor, catalog, ClaudeClient()),
+      SmartPath(device, executor, catalog, NvidiaClient()),
     );
   });
 

@@ -22,6 +22,9 @@ internal interface ScreenAccess {
     fun refresh(element: ScreenElement): ScreenElement?
     fun tap(element: ScreenElement): Boolean
     fun type(element: ScreenElement, text: String): Boolean
+
+    /** Presses the keyboard's search key in [element]. */
+    fun search(element: ScreenElement): Boolean
     fun scroll(direction: Direction): Boolean
     fun takeScreenshot(): Boolean
     fun press(key: GlobalKey): Boolean
@@ -33,7 +36,7 @@ internal open class ScreenJob(
 ) {
     private var isOpen = true
 
-    fun finish(result: Result<Map<String, Any?>>) {
+    open fun finish(result: Result<Map<String, Any?>>) {
         if (!isOpen) return
         isOpen = false
         done(result)
@@ -77,23 +80,32 @@ internal class ScreenControl(
         }
         job.step {
             when (action) {
-                ReadScreen -> job.read { seen ->
-                    job.succeed(ScreenRules.describe(seen, session::remember))
+                ReadScreen -> {
+                    val show = { seen: Screen ->
+                        job.succeed(ScreenRules.describe(seen, session::remember))
+                    }
+                    val opening = session.opening
+                    session.opening = null
+                    if (opening == null) job.read(show) else job.settle(OPEN_TRIES, opening, then = show)
                 }
-                is TapElement -> job.use(checkNotNull(action.target)) { element, seen ->
+                is TapElement -> job.use(checkNotNull(action.target), session) { element, seen ->
                     ScreenRules.checkTap(element, seen)
                     screen.tap(element)
                 }
-                is TypeText -> job.use(checkNotNull(action.target)) { element, _ ->
-                    ScreenRules.checkType(element, action.text)
+                is TypeText -> job.use(checkNotNull(action.target), session) { element, _ ->
+                    ScreenRules.checkType(element, action.text, action.search)
+                    // Many apps show results without this key, so it may fail.
                     screen.type(element, action.text)
+                        .also { if (it && action.search) screen.search(element) }
                 }
                 is Scroll -> {
                     allowedApp()
                     if (!screen.scroll(action.direction)) {
                         throw ToolError("cannot_scroll", "There is nothing to scroll that way.")
                     }
-                    job.succeed(mapOf("direction" to action.direction.name.lowercase()))
+                    val done = mapOf("direction" to action.direction.name.lowercase())
+                    // Set phrases only scroll; the language model needs to see more.
+                    if (session.hasReadOutsideText) job.showResult(done, session) else job.succeed(done)
                 }
                 is WaitForElement -> job.waitFor(action.text, action.seconds)
                 TakeScreenshot -> {
@@ -135,13 +147,13 @@ internal class ScreenControl(
 
         /** Acts on [target] once its app is in front again and nothing changed. */
         fun use(
-            target: SeenElement, triesLeft: Int = TRIES,
+            target: SeenElement, session: CommandSession, triesLeft: Int = TRIES,
             act: (ScreenElement, Screen) -> Boolean,
         ) {
             if (screen.currentApp()?.packageName != target.screen.app.packageName) {
                 if (triesLeft == 0) throw changed()
                 // The question has only just closed.
-                return later(TRY_MS) { step { use(target, triesLeft - 1, act) } }
+                return later(TRY_MS) { step { use(target, session, triesLeft - 1, act) } }
             }
             read { seen ->
                 val element = screen.refresh(target.element)
@@ -151,8 +163,56 @@ internal class ScreenControl(
                     throw changed()
                 }
                 if (!act(element, seen)) throw didNotWork()
-                succeed(mapOf("on" to target.shown))
+                showResult(mapOf("on" to target.shown), session)
             }
+        }
+
+        /** Set once the action is done. What fails after that is only the look at it. */
+        private var done: Map<String, Any?>? = null
+
+        override fun finish(result: Result<Map<String, Any?>>) {
+            val problem = result.exceptionOrNull()
+            val data = done
+            super.finish(
+                if (problem == null || data == null) result
+                else Result.success(
+                    data + ("screen_problem" to
+                        ((problem as? ToolError)?.message ?: "I could not read the screen.")),
+                ),
+            )
+        }
+
+        /** Reports [data] with the screen as it is after the action. */
+        fun showResult(data: Map<String, Any?>, session: CommandSession) {
+            done = data
+            later(SETTLE_MS) {
+                step {
+                    settle(SETTLE_TRIES) { seen ->
+                        succeed(data + ("screen" to ScreenRules.describe(seen, session::remember)))
+                    }
+                }
+            }
+        }
+
+        /**
+         * Waits until the screen stops changing, then reads it as [read] does.
+         * Only its layout counts, because prices and clocks never stand still.
+         */
+        fun settle(
+            triesLeft: Int, opening: App? = null, before: List<String>? = null,
+            then: (Screen) -> Unit,
+        ) {
+            fun again(layout: List<String>?) = later(SETTLE_MS) {
+                step { settle(triesLeft - 1, opening, layout, then) }
+            }
+            if (opening != null && triesLeft > 0 &&
+                screen.currentApp()?.packageName != opening.packageName
+            ) {
+                return again(null)
+            }
+            allowedApp()
+            val layout = screen.read().elements.map { "${it.kind} ${it.name}" }
+            if (triesLeft == 0 || layout.size >= FEW && layout == before) read(then) else again(layout)
         }
 
         fun waitFor(text: String, secondsLeft: Int) {
@@ -168,7 +228,13 @@ internal class ScreenControl(
     }
 
     private companion object {
-        const val SLOWEST_MS = 8_000L
+        const val SLOWEST_MS = 15_000L
+        const val SETTLE_MS = 400L
+        const val SETTLE_TRIES = 6
+        /** Apps can take several seconds to start. */
+        const val OPEN_TRIES = 18
+        /** A screen with less on it is probably still loading. */
+        const val FEW = 4
         const val TRY_MS = 200L
         const val TRIES = 15
     }

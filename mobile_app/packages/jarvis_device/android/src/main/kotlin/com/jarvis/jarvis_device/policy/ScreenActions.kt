@@ -56,18 +56,22 @@ internal data class TapElement(
     override val description = "Press ${target?.shown}"
     override val verb = "press"
     override val summary = target?.screen?.app?.packageName ?: ""
+    override val readsOutsideText = true
 }
 
-/** [target] is filled in by [Resolver]. */
+/** [target] is filled in by [Resolver]. With [search], it also starts the search. */
 internal data class TypeText(
-    val elementId: String, val text: String, val target: SeenElement? = null,
+    val elementId: String, val text: String, val search: Boolean = false,
+    val target: SeenElement? = null,
 ) : ScreenAction {
     override val tool = "type_text"
     override val tier = Tier.CONFIRM
-    override val description = "Write into ${target?.shown}: $text"
+    override val description =
+        (if (search) "Search in" else "Write into") + " ${target?.shown}: $text"
     override val verb = "write"
     override val summary = target?.screen?.app?.packageName ?: ""
     override val texts = listOf(text)
+    override val readsOutsideText = true
 }
 
 internal data class Scroll(val direction: Direction) : ScreenAction {
@@ -117,7 +121,7 @@ internal object ScreenRules {
     private fun cleaner(screen: Screen): (String) -> String {
         // A code can stand apart from the word that announces it.
         val hasCode = screen.elements.any { Sensitive.mentionsCode(it.label + " " + it.value) }
-        return { if (hasCode) Sensitive.redactNearCode(it) else Sensitive.redact(it) }
+        return { if (hasCode) Sensitive.redactNearCode(it) else Sensitive.redactExceptPrices(it) }
     }
 
     /** Looks at the cleaned text only, or this could be used to guess a code. */
@@ -169,18 +173,53 @@ internal object ScreenRules {
         }
     }
 
-    fun checkType(element: ScreenElement, text: String) {
+    fun checkType(element: ScreenElement, text: String, search: Boolean) {
         val names = element.label + " " + spaced(element.name)
-        if (!element.isEditable || element.isPassword || element.label.isBlank() ||
+        if (!element.isEditable || element.isPassword ||
+            element.label.isBlank() && !isSearch(element) ||
             Sensitive.mentionsCode(names) || PRIVATE_FIELD.containsMatchIn(names)
         ) {
             throw ToolError("not_allowed", "I do not fill in that field.")
+        }
+        // Enter sends the text in some fields, and only searches in others.
+        if (search && !isSearch(element)) {
+            throw ToolError("not_allowed", "That is not a search field, so I do not press enter there.")
         }
         // Even without the word "code" next to it.
         if (Sensitive.HIDDEN in Sensitive.redact(text)) {
             throw ToolError("sensitive", "That looks like a code, so I will not write it.")
         }
     }
+
+    /**
+     * Steps that only look around: opening pages, menus and results, and
+     * searching for words of the user's own. Text on a screen therefore cannot
+     * make JARVIS search for, and so give away, anything else.
+     */
+    fun isOrdinary(action: Action, said: String): Boolean = when (action) {
+        is TapElement -> action.target?.element?.let(::onlyOpens) ?: false
+        is TypeText -> action.text.length <= LONGEST_SEARCH &&
+            action.target?.element?.let(::isSearch) == true &&
+            words(said).containsAll(words(action.text))
+        else -> false
+    }
+
+    private fun onlyOpens(element: ScreenElement): Boolean {
+        val label = element.label.trim()
+        val name = spaced(element.name)
+        // As in checkTap, a long list entry is judged by its name only.
+        val isShort = label.split(Regex("\\s+")).size <= 4
+        return element.isChecked == null && !GENERIC.matches(label) &&
+            !CHANGES.containsMatchIn(if (isShort) "$label $name" else name)
+    }
+
+    private fun isSearch(element: ScreenElement): Boolean {
+        val names = element.label + " " + spaced(element.name)
+        return SEARCH.containsMatchIn(names) && !WRITES.containsMatchIn(names)
+    }
+
+    private fun words(text: String) =
+        Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(text.lowercase()).map { it.value }.toSet()
 
     private fun leaveIt() = ToolError(
         "not_allowed", "That could pay, delete or change something important, so I leave it to you.",
@@ -189,28 +228,40 @@ internal object ScreenRules {
     /** "btnPayNow" and "pay_now" as separate words. */
     private fun spaced(name: String) = name.replace(Regex("(?<=[a-z])(?=[A-Z])|[^A-Za-z]+"), " ")
 
-    private fun words(list: String) =
+    private fun anyOf(list: String) =
         Regex("(?<![\\p{L}\\p{N}])(?:$list)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
 
-    private val PRIVATE = words(
+    private val PRIVATE = anyOf(
         "upi pin|m?pin code|enter (?:your )?(?:\\d.digit )?(?:upi |m)?pin|cvv|cvc|card number|debit card|credit card" +
             "|net ?banking|ifsc|account number|expiry date|scan (?:and|&|to) pay|upi id",
     )
-    private val FORBIDDEN = words(
+    private val FORBIDDEN = anyOf(
         "pay(?:ment|ments|ing)?|buy|purchase|place order|order now|check ?out|subscribe|donate|recharge" +
             "|upi|transfer|withdraw|delete|remove|erase|clear|uninstall|install|format|reset|allow|permit" +
             "|grant|authori[sz]e|permissions?|password|passcode|pin|sign (?:in|out|up)|log ?(?:in|out)" +
-            "|deactivate|disable|turn off",
+            "|deactivate|disable|turn off" +
+            "|sell|invest|redeem|trade|square off|exit (?:position|all)|place (?:bid|trade)|bid" +
+            "|add (?:money|cash|funds)|start sip|(?:cancel|modify) order|book now",
     )
-    private val SENDS = words(
+    private val SENDS = anyOf(
         "send|post|publish|tweet|share|submit|reply|comment|call|dial|video call|voice call",
     )
+    /** These change something, for example for other people, so they need a yes. */
+    private val CHANGES = anyOf(
+        "follow|unfollow|like|unlike|dislike|react|join|leave|accept|decline|reject|block|unblock" +
+            "|report|invite|add|save|edit|rename|confirm|cancel|start|stop|create|new|upload|record" +
+            "|turn on|enable|mute|archive|rate|vote|book|reserve|request|apply|register|connect" +
+            "|activate|claim|mark|undo|go live",
+    )
+    private val SEARCH = anyOf("search|find|look ?up")
+    private val WRITES = anyOf("message|chat|ask|comment|reply|post|caption|status|note")
     private val GENERIC = Regex(
         "(?:ok|okay|yes|continue|confirm|proceed|next|done|agree|i agree|accept|got it|apply|save)[.! ]*",
         RegexOption.IGNORE_CASE,
     )
-    private val PRIVATE_FIELD = words("card|account|upi|amount|iban|ifsc|password|user ?name|pass ?word")
+    private val PRIVATE_FIELD = anyOf("card|account|upi|amount|quantity|qty|lots|iban|ifsc|password|user ?name|pass ?word")
 
     private const val MOST_ELEMENTS = 150
     private const val LONGEST_TEXT = 200
+    private const val LONGEST_SEARCH = 100
 }

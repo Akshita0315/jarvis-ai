@@ -127,7 +127,7 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
         val label = when {
             node.isEditable -> hint.ifBlank { description }.ifBlank {
                 node.labeledBy?.text?.toString().orEmpty()
-            }
+            }.ifBlank { textInside(node) }
             else -> own.ifBlank { description }.ifBlank { if (isControl) textInside(node) else "" }
         }
         val type = node.className?.toString().orEmpty()
@@ -217,6 +217,9 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             },
         )
+
+    override fun search(element: ScreenElement) =
+        (element.handle as AccessibilityNodeInfo).performAction(AccessibilityAction.ACTION_IME_ENTER.id)
 
     /** Scrolls the largest list or page on the screen. */
     override fun scroll(direction: Direction): Boolean {

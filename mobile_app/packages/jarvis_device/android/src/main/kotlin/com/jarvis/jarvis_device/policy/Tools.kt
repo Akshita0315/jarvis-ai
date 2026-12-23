@@ -84,7 +84,12 @@ internal object Tools {
         },
         "read_screen" to { ReadScreen },
         "tap_element" to { TapElement(it.text("element_id", 20)) },
-        "type_text" to { TypeText(it.text("element_id", 20), it.text("text", 1000)) },
+        "type_text" to {
+            TypeText(
+                it.text("element_id", 20), it.text("text", 1000),
+                it.optional("search") { key -> it.boolean(key) } ?: false,
+            )
+        },
         "scroll" to { Scroll(it.choice("direction")) },
         "wait_for_element" to { WaitForElement(it.text("text", 200), it.int("seconds", 1..10)) },
         "take_screenshot" to { TakeScreenshot },

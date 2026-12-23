@@ -11,11 +11,13 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   String? message;
   String? code;
 
-  /// Why the words of a command may not be sent to Claude.
+  /// Why the words of a command may not be sent to the language model.
   String? problem;
-  String? claudeKey;
+  String? aiKey;
   var locked = false;
   List<String> tools = ['get_device_status', 'send_sms'];
+
+  List<String> apps = ['Groww', 'WhatsApp'];
 
   /// Answers to the questions JARVIS asks, in order.
   final answers = <String?>[];
@@ -66,9 +68,10 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   }
 
   @override
-  Future<SmartRequest> forClaude(String session) async => SmartRequest(
+  Future<SmartRequest> forModel(String session) async => SmartRequest(
     words: words.lastOrNull ?? 'heard',
     tools: tools,
+    apps: apps,
     locked: locked,
     problem: problem,
   );
@@ -82,9 +85,9 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   }
 
   @override
-  Future<String?> readClaudeKey() async => claudeKey;
+  Future<String?> readAiKey() async => aiKey;
   @override
-  Future<void> saveClaudeKey(String? key) async => claudeKey = key;
+  Future<void> saveAiKey(String? key) async => aiKey = key;
   @override
   Future<void> stopEverything() async => stopped = true;
   @override

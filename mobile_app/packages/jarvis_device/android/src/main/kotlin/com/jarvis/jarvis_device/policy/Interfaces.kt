@@ -9,6 +9,9 @@ internal interface SafetyStore {
     var dryRun: Boolean
     var allowedApps: Set<String>
 
+    /** Whether ordinary taps and searches in those apps need no yes. */
+    var usesAppsFreely: Boolean
+
     /** [ConfirmedActionLimit]'s history, in its own format. */
     var limitHistory: String
 }

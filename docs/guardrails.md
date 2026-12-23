@@ -9,7 +9,7 @@ What JARVIS may do on the phone is decided by a **policy engine in Kotlin**, nev
 ```mermaid
 flowchart LR
   you["You: voice or in-app command"] --> session["Session, started natively"]
-  session --> proposer["Flutter matcher or Claude"]
+  session --> proposer["Flutter matcher or language model"]
   proposer -->|"tool + arguments"| engine["Policy engine"]
   engine --> phone["Phone"]
   engine --> log["Activity log"]
@@ -22,7 +22,7 @@ Code: `mobile_app/packages/jarvis_device/android/src/main/kotlin/com/jarvis/jarv
 
 ## Tiers
 
-The tier is part of each `Action` in Kotlin, so an action without one does not compile. `shared/tools.json` repeats it for people and for Claude; a test keeps the two equal.
+The tier is part of each `Action` in Kotlin, so an action without one does not compile. `shared/tools.json` repeats it for people and for the language model; a test keeps the two equal.
 
 | Tier | Rule | Tools |
 |---|---|---|
@@ -33,6 +33,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 
 \* Also needs the phone unlocked, because it shows private data or controls the screen.
 
+- `tap_element` and `type_text` are Tier 1 for ordinary steps if the user chose that: see "Using apps without asking each time".
 - `open_url` is Tier 1 when the user named that exact address. Only `https`, and always in a browser.
 - Once a command has read outside text (calendar, screen, chats, notifications, what is playing), `web_search`, `navigate_to`, `open_url` and `get_weather` become Tier 2, because they could carry that text away.
 - `open_app` opens only apps ticked in Safety. New apps start unticked.
@@ -53,7 +54,19 @@ It runs as an Android accessibility service that asks for no events, so it learn
 - When any text on the screen is about a code, every number that could be part of it is hidden, even single digits in separate boxes.
 - `tap_element` and `type_text` accept only an element that was shown in the same command. Right before acting, JARVIS checks again that the app, the window and the element are the same.
 - Never pressed: buttons without a label, buttons about paying, deleting, installing, permissions or signing in, and "OK" below such a question. Sending, posting, sharing and calling with `tap_element` is left to the user, because the question could not show what would be sent. `send_chat_message` is the one exception, below.
-- Never filled in: password, code, account, amount and user name fields. Text that looks like a code is refused.
+- Never filled in: password, code, account, amount, quantity and user name fields. Text that looks like a code is refused.
+- Enter is pressed only in search fields, never in one that could also send.
+- After a tap, typing or scrolling, the result holds the new screen, read under the same rules. If that screen may not be read, only the reason is given.
+- Prices are not codes: on a screen that mentions no code, amounts with decimals, thousands separators or a currency sign are kept. Plain digits that stand alone are still hidden.
+
+### Using apps without asking each time
+
+Off at first. The user turns it on in Safety with a fingerprint or PIN (added in December 2026, because finding one stock price took three questions). It then needs no yes to:
+
+- press something that only opens a page, a menu or a result,
+- type into a search field, if the user said every word of it in that command. So text on a screen cannot make JARVIS search for, and give away, something else.
+
+Everything else keeps its question: switches, "OK" and "Continue", and buttons such as Follow, Like, Join, Accept, Add, Save or Edit. What was forbidden stays forbidden, including buying, selling, investing, paying and deleting. It works for spoken commands only, in ticked apps, on an unlocked phone, and each step is in the activity log.
 
 ## WhatsApp chats
 
@@ -74,7 +87,7 @@ Android hands every new notification to an app with notification access. JARVIS 
 - Only apps ticked in Safety are read, never protected ones. For the rest JARVIS uses the app's name to decide and the number of notifications, not their text.
 - **Codes:** if a notification holds a code, none of its text is used. JARVIS only says "You got a verification code from <sender>". A number that could be a code is held back too, so a short message such as "Meet at 1830" is not read out.
 - **Banks, short codes and company SMS senders** are only counted. They are recognized by the sender's name, so a bank with an unusual name can be missed.
-- **Replies** go only through the app's own reply button, after the sender, the app and the whole message were read out. The question shows a phone number if there is no name; Claude only gets "an unknown number". There is no reply to a sender that cannot be named, or to a machine.
+- **Replies** go only through the app's own reply button, after the sender, the app and the whole message were read out. The question shows a phone number if there is no name; the language model only gets "an unknown number". There is no reply to a sender that cannot be named, or to a machine.
 - Before opening, answering or dismissing, JARVIS reads the notification again. If anything in it has changed, even just a new message, it does nothing.
 - **Sharing** offers only the newest camera photo or screenshot. The question gives its date and time, and the user picks the app and the person on Android's share screen.
 
@@ -94,12 +107,12 @@ Android hands every new notification to an app with notification access. JARVIS 
 | Whose voice | Every command needs the wake word, and the microphone is off while JARVIS speaks | Optional voice matching. Until then, **anyone near the phone can give commands**, including a spoken yes while it is unlocked |
 | Sound from the phone | While media, a game or a call plays aloud, only media, volume, "what's playing" and stop commands work, and a yes must be tapped. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
 | Raw audio | Kept in memory only; speech is recognized on the phone | Any cloud option must start switched off |
-| Network | The phone makes every request, over TLS. Claude is used only if the user adds a key. Words with a code or password are not sent. Contact numbers are never sent | |
+| Network | The phone makes every request, over TLS. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. Words with a code or password are not sent. Contact numbers are never sent | |
 
 ## Limits of this design
 
 - Finding codes and passwords uses patterns. Unclear cases are hidden or refused, but an unusual format can slip through, and a harmless request may be refused.
 - Android offers no direct way to ask whether a screen is protected. JARVIS asks for a picture of the window, which Android refuses for protected ones, and throws the picture away unseen. This needs Android 14 and a check on the real phone.
-- Whether a button is harmless is judged by its English label and internal name. A button with a misleading label could still be pressed, but only after the user has heard the label and said yes.
+- Whether a button is harmless is judged by its English label and internal name. A button with a misleading label could still be pressed: after the user has heard the label and said yes, or without a question if the user chose that.
 - A good recording can fool voice matching, so it is only an extra check.
 - Flutter and the engine share one app. The engine protects against wrong or manipulated proposals, not against malicious code inside the app, a rooted phone or someone with USB debugging access.

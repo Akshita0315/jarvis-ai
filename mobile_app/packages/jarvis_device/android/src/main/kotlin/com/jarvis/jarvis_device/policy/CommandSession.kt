@@ -28,6 +28,9 @@ internal class CommandSession(
     /** Set once this command has read text from outside, which may be hostile. */
     var hasReadOutsideText = false
 
+    /** An app this command has just opened, which may still be starting. */
+    var opening: App? = null
+
     private var lastUsedAt = startedAt
     private val items = mutableMapOf<String, Any>()
 
@@ -49,7 +52,7 @@ internal class CommandSession(
     fun saidNumber(number: String) = Regex("[0-9](?:[\\s().-]{0,2}[0-9])*").findAll(words)
         .any { said -> said.value.filter(Char::isDigit) == number.removePrefix("+") }
 
-    /** Everything Claude may propose in this command. */
+    /** Everything the language model may propose in this command. */
     val tools: Set<String>
         get() = when {
             mediaWasPlaying -> setOf("media_control", "set_volume", "get_now_playing")
@@ -77,7 +80,7 @@ internal class CommandSession(
     }
 
     companion object {
-        /** Longer than Claude should need between two steps. */
+        /** Longer than the language model should need between two steps. */
         const val IDLE_MS = 60_000L
         const val LONGEST_MS = 5 * 60_000L
     }

@@ -32,6 +32,10 @@ internal class AppGate(
         }
     }
 
+    /** The names of the apps the user has ticked. */
+    fun allowed() = list().filter { (app, isProtected) -> !isProtected && isAllowed(app) }
+        .map { (app, _) -> app.label }
+
     fun isAllowed(app: App) = app.packageName in store.allowedApps && !isProtected(app)
 
     fun isProtected(app: App) = isProtected(app, handlesPayments())
@@ -79,13 +83,15 @@ internal class AppGate(
 
         fun bestMatch(spoken: String, apps: List<App>): App? {
             val wanted = plain(spoken).ifEmpty { return null }
+            val words = spoken.trim().split(Regex("\\s+")).size
             // Best kind of match first; the shortest label wins within a kind.
             val kinds = listOf<(String) -> Boolean>(
                 { it == wanted },
                 { it.startsWith(wanted) },
                 { wanted.length >= 3 && it.contains(wanted) },
-                // "google maps" for an app labelled "Maps".
-                { it.length >= 4 && wanted.endsWith(it) },
+                // "google maps" for an app labelled "Maps". More words than that
+                // are a request, such as "tata motors on groww".
+                { it.length >= 4 && words <= 2 && wanted.endsWith(it) },
             )
             val byLength = apps.sortedBy { it.label.length }
             return kinds.firstNotNullOfOrNull { fits -> byLength.find { fits(plain(it.label)) } }

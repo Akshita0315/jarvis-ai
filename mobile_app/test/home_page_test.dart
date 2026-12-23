@@ -5,7 +5,7 @@ import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/router/reply.dart';
 import 'package:jarvis_mobile/setup_item.dart';
-import 'package:jarvis_mobile/smart/claude.dart';
+import 'package:jarvis_mobile/smart/nvidia.dart';
 import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
@@ -51,7 +51,7 @@ void main() {
         },
       };
     final executor = ToolExecutor(device);
-    final client = _FakeClaude();
+    final client = _FakeModel();
     await tester.pumpWidget(
       MaterialApp(
         home: HomePage(
@@ -111,21 +111,27 @@ void main() {
     expect(find.text('Allow'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('Allowed')), findsOneWidget);
 
-    await tester.tap(find.text('Claude (optional)'));
+    await tester.tap(find.text('Understand my own words'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'API key'), 'wrong');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'NVIDIA API key'),
+      'wrong',
+    );
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Wrong key.'), findsOneWidget);
-    expect(device.claudeKey, isNull);
-    await tester.enterText(find.widgetWithText(TextField, 'API key'), ' good ');
+    expect(device.aiKey, isNull);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'NVIDIA API key'),
+      ' good ',
+    );
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(device.claudeKey, 'good');
+    expect(device.aiKey, 'good');
     expect(find.text('good'), findsNothing);
     await tester.tap(find.text('Remove the key'));
     await tester.pumpAndSettle();
-    expect(device.claudeKey, isNull);
+    expect(device.aiKey, isNull);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -143,9 +149,9 @@ void main() {
   });
 }
 
-class _FakeClaude extends ClaudeClient {
+class _FakeModel extends NvidiaClient {
   @override
   Future<void> check(String key) async {
-    if (key != 'good') throw const ClaudeProblem('Wrong key.');
+    if (key != 'good') throw const AiProblem('Wrong key.');
   }
 }

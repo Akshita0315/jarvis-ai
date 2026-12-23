@@ -38,10 +38,10 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
         callback(Result.success(PolicyResult(status, reply.code, reply.message, data)))
     }
 
-    override fun forClaude(session: String): SmartRequest {
-        val request = safety.engine.forClaude(session)
+    override fun forModel(session: String): SmartRequest {
+        val request = safety.engine.forModel(session)
         return SmartRequest(
-            request.words, request.tools.toList(), request.isLocked, request.problem,
+            request.words, request.tools.toList(), request.apps, request.isLocked, request.problem,
         )
     }
 
@@ -54,10 +54,10 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
         voice.askMore(session, question) { callback(Result.success(it)) }
     }
 
-    override fun readClaudeKey() = safety.claudeKey.value
+    override fun readAiKey() = safety.aiKey.value
 
-    override fun saveClaudeKey(key: String?) {
-        safety.claudeKey.value = key
+    override fun saveAiKey(key: String?) {
+        safety.aiKey.value = key
     }
 
     override fun stopEverything() = safety.engine.stop()

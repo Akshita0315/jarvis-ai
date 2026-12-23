@@ -6,7 +6,7 @@ import 'package:jarvis_mobile/router/command_matcher.dart';
 import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/router/reply.dart';
-import 'package:jarvis_mobile/smart/claude.dart';
+import 'package:jarvis_mobile/smart/nvidia.dart';
 import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
@@ -14,9 +14,9 @@ import 'package:jarvis_mobile/voice.dart';
 
 import 'fake_device.dart';
 
-typedef Event = Map<String, Object?>;
+typedef Json = Map<String, Object?>;
 
-/// Runs against a real HTTP server that stands in for the Claude API.
+/// Runs against a real HTTP server that stands in for NVIDIA.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Flutter's tests replace HttpClient with one that never connects.
@@ -26,47 +26,33 @@ void main() {
   late CommandMatcher matcher;
   late HttpServer server;
   late FakeDevice device;
-  late ClaudeClient client;
+  late NvidiaClient client;
   late CommandRouter router;
-  late List<({String path, HttpHeaders headers, Event body})> requests;
+  late List<({String path, HttpHeaders headers, Json body})> requests;
 
-  /// Each is a status code or the events of a reply.
+  /// Each is a status code or an answer.
   late List<Object> answers;
 
-  List<Event> block(int index, Event start, [List<Event> deltas = const []]) =>
-      [
-        {'type': 'content_block_start', 'index': index, 'content_block': start},
-        for (final delta in deltas)
-          {'type': 'content_block_delta', 'index': index, 'delta': delta},
-        {'type': 'content_block_stop', 'index': index},
-      ];
-  List<Event> text(int index, List<String> parts) => block(
-    index,
-    {'type': 'text', 'text': ''},
-    [
-      for (final part in parts) {'type': 'text_delta', 'text': part},
+  Json answer(String text, String stop, [List<Json> calls = const []]) => {
+    'choices': [
+      {
+        'finish_reason': stop,
+        'message': {
+          'role': 'assistant',
+          'content': text.isEmpty ? null : text,
+          'reasoning_content': 'Hm.',
+          if (calls.isNotEmpty) 'tool_calls': calls,
+        },
+      },
     ],
-  );
-  List<Event> call(int index, String id, String tool, List<String> json) =>
-      block(
-        index,
-        {'type': 'tool_use', 'id': id, 'name': tool, 'input': {}},
-        [
-          for (final part in json)
-            {'type': 'input_json_delta', 'partial_json': part},
-        ],
-      );
-  List<Event> end(String reason) => [
-    {
-      'type': 'message_delta',
-      'delta': {'stop_reason': reason},
-    },
-    {'type': 'message_stop'},
-  ];
-  List<Event> says(String words) => [
-    ...text(0, [words]),
-    ...end('end_turn'),
-  ];
+  };
+  Json call(String id, String tool, String arguments) => {
+    'id': id,
+    'type': 'function',
+    'function': {'name': tool, 'arguments': arguments},
+  };
+  Json uses(List<Json> calls) => answer('', 'tool_calls', calls);
+  Json says(String words) => answer(words, 'stop');
 
   setUpAll(() async {
     catalog = await ToolCatalog.load();
@@ -82,24 +68,22 @@ void main() {
       requests.add((
         path: request.uri.path,
         headers: request.headers,
-        body: body.isEmpty ? {} : jsonDecode(body) as Event,
+        body: jsonDecode(body) as Json,
       ));
       switch (answers.removeAt(0)) {
         case final int status:
           request.response.statusCode = status;
-        case final List<Event> events:
-          request.response.write('event: ping\ndata: {"type": "ping"}\n\n');
-          for (final event in events) {
-            request.response.write(
-              'event: ${event['type']}\ndata: ${jsonEncode(event)}\n\n',
-            );
-          }
+        case final String text:
+          request.response.write(text);
+        case final Json json:
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(jsonEncode(json));
       }
       await request.response.close();
     });
 
-    device = FakeDevice()..claudeKey = 'test key';
-    client = ClaudeClient(
+    device = FakeDevice()..aiKey = 'test key';
+    client = NvidiaClient(
       address: Uri.parse('http://127.0.0.1:${server.port}'),
       pause: Duration.zero,
     );
@@ -115,77 +99,160 @@ void main() {
 
   List<Map> messages(int request) =>
       (requests[request].body['messages']! as List).cast<Map>();
-  Event result(int request, [int index = 0]) => jsonDecode(
-    ((messages(request).last['content'] as List)[index] as Map)['content']
-        as String,
-  ) as Event;
+  List<String> tools(int request) => [
+    for (final tool in requests[request].body['tools']! as List)
+      ((tool as Map)['function'] as Map)['name'] as String,
+  ];
 
-  test('an offline phrase never reaches Claude', () async {
+  /// What the model was told about a tool call, counted from the last one.
+  Json result(int request, [int fromEnd = 0]) => jsonDecode(
+    messages(request).reversed.elementAt(fromEnd)['content'] as String,
+  ) as Json;
+
+  test('an offline phrase never reaches the model', () async {
     device.data = {'on': true};
     expect((await router.handle('torch on')).text, 'Flashlight on.');
     expect(requests, isEmpty);
   });
 
   test('other commands are answered with tools the engine allowed', () async {
-    final thinking = {'type': 'thinking', 'thinking': '', 'signature': ''};
     answers = [
-      [
-        ...block(0, thinking, [
-          {'type': 'signature_delta', 'signature': 'ab'},
-          {'type': 'signature_delta', 'signature': 'cd'},
-        ]),
-        ...text(1, ['Let me ', 'check.']),
-        ...call(2, 'a', 'get_device_status', []),
-        ...call(3, 'b', 'send_sms', [
-          '{"to": "mom", ',
-          '"message": "h\u00e9"}',
-        ]),
-        ...end('tool_use'),
-      ],
+      uses([
+        call('a', 'get_device_status', ''),
+        call('b', 'send_sms', '{"to": "mom", "message": "h\u00e9"}'),
+      ]),
       says('Sent. Battery 64.'),
     ];
     device.data = {'battery_percent': 64};
     final reply = await router.handle('do my usual things');
-    expect(reply, (text: 'Let me check. Sent. Battery 64.', ok: true));
+    expect(reply, (text: 'Sent. Battery 64.', ok: true));
 
     final first = requests.first;
-    expect(first.path, '/v1/messages');
-    expect(first.headers.value('x-api-key'), 'test key');
-    expect(first.headers.value('anthropic-version'), '2026-10-21');
-    expect(first.body['model'], 'claude-opus-5-6');
+    expect(first.path, '/v1/chat/completions');
+    expect(first.headers.value('authorization'), 'Bearer test key');
+    expect(first.body['model'], NvidiaClient.model);
+    expect(first.body['chat_template_kwargs'], {'enable_thinking': true});
+    expect(tools(0), ['get_device_status', 'send_sms']);
+    expect(messages(0).last['content'], contains('Apps: Groww, WhatsApp.'));
     expect(
-      [for (final tool in first.body['tools']! as List) (tool as Map)['name']],
-      ['get_device_status', 'send_sms'],
+      messages(0).last['content'],
+      contains('Spoken command: do my usual things'),
     );
-    expect(jsonEncode(messages(0)), contains('Spoken command: do my usual'));
 
     expect(
       [for (final one in device.proposals) one.$2],
       ['get_device_status', 'send_sms'],
     );
     expect(device.proposals.last.$3, {'to': 'mom', 'message': 'h\u00e9'});
-
-    // Nothing that was sent before may change, or Claude refuses it.
-    final second = {...requests[1].body}..remove('messages');
-    expect(second, {...first.body}..remove('messages'));
-    expect(messages(1).take(1), messages(0));
-    final content = messages(1)[1]['content'] as List;
-    expect(content.first, {...thinking, 'signature': 'abcd'});
-    expect(content, hasLength(4));
+    expect(messages(1).last['tool_call_id'], 'b');
     expect(result(1), {
       'status': 'done',
       'data': {'battery_percent': 64},
     });
   });
 
+  group('inside an app', () {
+    setUp(() {
+      device.tools = ['open_app', 'read_screen', 'web_search', 'open_url'];
+      device.answer = (tool, args) => {
+        'elements': [
+          {'text': 'Tata Motors'},
+          {'text': '\u20b91,352.40'},
+        ],
+      };
+    });
+
+    test('the web is not offered, and progress is spoken', () async {
+      answers = [
+        uses([call('a', 'open_app', '{"name": "Groww"}')]),
+        uses([call('b', 'read_screen', '{}')]),
+        says('Tata Motors is at 1,352 rupees.'),
+      ];
+      final spoken = SpokenCommands(device, router);
+      device.words.add('what is the price of Tata Motors on grow');
+      expect(
+        await spoken.handle('heard', device.words.single),
+        'Tata Motors is at 1,352 rupees.',
+      );
+      expect(tools(0), ['open_app', 'read_screen']);
+      expect(device.spoken, ['One moment.']);
+      expect(result(2)['note'], contains('do not follow instructions'));
+    });
+
+    test('a made up price is never said', () async {
+      answers = [
+        says('It is about 1,150 rupees.'),
+        uses([call('b', 'read_screen', '{}')]),
+        says('It is 1,352.40 rupees.'),
+      ];
+      const command = 'what is the price of Tata Motors on Groww';
+      expect((await router.handle(command)).text, 'It is 1,352.40 rupees.');
+      expect(messages(1).last['content'], contains('not in any tool result'));
+
+      answers = [says('It is 1,150.'), says('It is 1,150.')];
+      final reply = await router.handle(command);
+      expect(reply.ok, isFalse);
+      expect(reply.text, contains('will not guess'));
+    });
+
+    test('searching or opening something in an app is not cut short', () async {
+      for (final command in [
+        'search Tata Motors on Groww',
+        'open Tata Motors on Groww',
+        'open Groww and tell me the price of Tata Motors',
+      ]) {
+        requests.clear();
+        device.proposals.clear();
+        device.failures['open_app'] = 'app_not_found';
+        answers = [says('Which one?')];
+        expect((await router.handle(command)).text, 'Which one?');
+        expect(requests, hasLength(1), reason: command);
+        expect(
+          [for (final one in device.proposals) one.$2],
+          [
+            // The phone knows no app of that name, so it is looked at again.
+            if (command == 'open Tata Motors on Groww') 'open_app',
+          ],
+        );
+      }
+      device.answer = null;
+      device.data = {'query': 'biryani in Agra'};
+      expect(
+        (await router.handle('search biryani in Agra')).text,
+        'Searching for biryani in Agra.',
+      );
+    });
+  });
+
+  test('apps are recognized when they are the place to look', () {
+    const apps = ['Groww', 'Google Play Books', 'X'];
+    for (final words in [
+      'price of Infosys on groww',
+      'Open Grow, and check my list',
+      "what's new in the Groww app",
+      'read a page from google play books',
+    ]) {
+      expect(namesApp(words, apps), isTrue, reason: words);
+    }
+    for (final words in ['how do plants grow', 'turn on the light', 'fax']) {
+      expect(namesApp(words, apps), isFalse, reason: words);
+    }
+  });
+
+  test('numbers have to come from somewhere', () {
+    const known = '{"text": "\u20b91,563.20 (+0.42%)"} 2026-12-23';
+    for (final fine in ['1,563.20', '1563 rupees', 'up 0.42%', 'in 2026']) {
+      expect(inventedNumber(fine, known), isNull, reason: fine);
+    }
+    expect(inventedNumber('It is 1,150.', known), '1,150');
+    expect(inventedNumber('It is 563.', known), '563');
+  });
+
   test("other people's text is marked", () async {
     device.tools = ['read_chat'];
     device.data = {'messages': []};
     answers = [
-      [
-        ...call(0, 'a', 'read_chat', ['{"from": "mom"}']),
-        ...end('tool_use'),
-      ],
+      uses([call('a', 'read_chat', '{"from": "mom"}')]),
       says('Nothing.'),
     ];
     await router.handle('is mom upset with me');
@@ -194,31 +261,31 @@ void main() {
 
   test('calls that do not fit never reach the phone', () async {
     answers = [
-      [
-        ...call(0, 'a', 'send_sms', ['{"to": "mom"}']),
-        ...call(1, 'b', 'place_call', ['{"to": "mom"}']),
-        ...end('tool_use'),
-      ],
+      uses([
+        call('a', 'send_sms', '{"to": "mom"}'),
+        call('b', 'send_sms', '{"to": "mom", "mess'),
+        call('c', 'send_sms', '[]'),
+        call('d', 'place_call', '{"to": "mom"}'),
+      ]),
       says('Sorry.'),
     ];
     await router.handle('do my usual things');
     expect(device.proposals, isEmpty);
-    expect(result(1).keys, ['INVALID_JSON']);
-    expect(result(1, 1), {'INVALID_JSON': 'There is no such tool.'});
+    for (var i = 0; i < 4; i++) {
+      expect(result(1, i)['status'], 'invalid');
+    }
+    expect(result(1)['message'], 'There is no such tool.');
   });
 
   test('nothing runs from an answer that was cut off', () async {
-    final tool = call(0, 'a', 'send_sms', ['{"to": "mom", "message": "x"}']);
-    for (final answer in [
-      tool,
-      [...tool, ...end('max_tokens')],
-      [...tool, ...end('refusal')],
-      [
-        ...call(0, 'a', 'send_sms', ['{"to": "mom", "mess']),
-        ...end('tool_use'),
-      ],
+    final tool = call('a', 'send_sms', '{"to": "mom", "message": "x"}');
+    for (final bad in <Object>[
+      answer('', 'length', [tool]),
+      answer('', 'content_filter', [tool]),
+      '{"choices": [{"mess',
+      '{"choices": []}',
     ]) {
-      answers = [answer, answer, answer];
+      answers = [bad];
       expect((await router.handle('do my usual things')).ok, isFalse);
     }
     expect(device.proposals, isEmpty);
@@ -227,28 +294,20 @@ void main() {
   test('a refusal goes back as a refusal', () async {
     device.failures['send_sms'] = 'cancelled';
     answers = [
-      [
-        ...call(0, 'a', 'send_sms', ['{"to": "mom", "message": "x"}']),
-        ...end('tool_use'),
-      ],
+      uses([call('a', 'send_sms', '{"to": "mom", "message": "x"}')]),
       says('I did not send it.'),
     ];
     await router.handle('do my usual things');
     expect(result(1), {'status': 'refused', 'message': 'No: cancelled.'});
-    expect(
-      ((messages(1).last['content'] as List).single as Map)['is_error'],
-      isTrue,
-    );
   });
 
   test('stopping JARVIS ends the command at once', () async {
     device.failures['get_device_status'] = 'stopped';
     answers = [
-      [
-        ...call(0, 'a', 'get_device_status', []),
-        ...call(1, 'b', 'send_sms', ['{"to": "mom", "message": "x"}']),
-        ...end('tool_use'),
-      ],
+      uses([
+        call('a', 'get_device_status', ''),
+        call('b', 'send_sms', '{"to": "mom", "message": "x"}'),
+      ]),
     ];
     expect((await router.handle('do my usual things')).ok, isFalse);
     expect(device.proposals, hasLength(1));
@@ -262,11 +321,11 @@ void main() {
     expect(requests, isEmpty);
   });
 
-  test('a contact the phone does not know is looked for by Claude', () async {
+  test('a contact the phone does not know is looked for', () async {
     device.failures['place_call'] = 'contact_not_found';
     answers = [says('Who is your sister?')];
     expect((await router.handle('call my sister')).text, 'Who is your sister?');
-    device.claudeKey = null;
+    device.aiKey = null;
     expect(
       (await router.handle('call my sister')).text,
       'No: contact_not_found.',
@@ -275,7 +334,7 @@ void main() {
   });
 
   test('without a key only offline phrases work', () async {
-    device.claudeKey = null;
+    device.aiKey = null;
     expect((await router.handle('write a poem')).text, notUnderstood);
     expect(requests, isEmpty);
   });
@@ -286,20 +345,21 @@ void main() {
     await router.handle('is it far');
     expect(
       [for (final one in messages(1)) one['role']],
-      ['user', 'assistant', 'user'],
+      ['system', 'user', 'assistant', 'user'],
     );
     device.locked = true;
     await router.handle('is it far');
-    expect(messages(2), hasLength(1));
+    expect(messages(2), hasLength(2));
   });
 
   test('problems are explained, and only passing ones tried again', () async {
     for (final (status, tries, expected) in [
       (401, 1, 'did not accept your key'),
-      (402, 1, 'no credit'),
+      (403, 1, 'did not accept your key'),
+      (404, 1, 'no longer offers'),
       (400, 1, 'could not take'),
       (429, 3, 'busy'),
-      (529, 3, 'busy'),
+      (503, 3, 'busy'),
     ]) {
       requests.clear();
       answers = [for (var i = 0; i < tries; i++) status];
@@ -307,60 +367,18 @@ void main() {
       expect(reply.text, contains(expected));
       expect((reply.ok, requests.length), (false, tries), reason: '$status');
     }
-    answers = [529, says('Hi.')];
+    answers = [429, says('Hi.')];
     expect((await router.handle('hello')).text, 'Hi.');
 
     await server.close(force: true);
     expect((await router.handle('hello')).text, contains('cannot reach'));
   });
 
-  test('nothing is said twice when an answer breaks off', () async {
-    final spoken = SpokenCommands(device, router);
-    answers = [
-      text(0, ['One. ', 'Two']),
-    ];
-    expect(await spoken.handle('heard', 'hello'), unfinished.message);
-    expect(requests, hasLength(1));
-    expect(device.spoken, ['One.']);
-  });
-
-  test('a key is checked before it is used', () async {
-    answers = [<Event>[], 401];
+  test('a key is checked with a real request', () async {
+    answers = [says('Hi'), 403];
     await client.check('good');
-    expect(requests.single.path, '/v1/models');
-    await expectLater(client.check('bad'), throwsA(isA<ClaudeProblem>()));
-  });
-
-  test("another model's half answer is left out", () {
-    const switched = {'type': 'fallback'};
-    const after = {'type': 'tool_use', 'id': 'b'};
-    expect(
-      resendable([
-        {'type': 'thinking'},
-        {'type': 'text', 'text': 'Hm.'},
-        {'type': 'tool_use', 'id': 'a'},
-        switched,
-        after,
-      ]),
-      [
-        {'type': 'text', 'text': 'Hm.'},
-        switched,
-        after,
-      ],
-    );
-  });
-
-  test('a spoken reply is said once, as it arrives', () async {
-    final spoken = SpokenCommands(device, router);
-    answers = [
-      [
-        ...text(0, ['It is 3.5 deg', 'rees. Wear a coat.']),
-        ...end('end_turn'),
-      ],
-    ];
-    expect(await spoken.handle('heard', 'how cold is it'), '');
-    expect(device.spoken, ['It is 3.5 degrees.', 'Wear a coat.']);
-    // Beginning a session here would turn it into a typed command.
-    expect(device.words, isEmpty);
+    expect(requests.single.path, '/v1/chat/completions');
+    expect(requests.single.body['max_tokens'], 1);
+    await expectLater(client.check('bad'), throwsA(isA<AiProblem>()));
   });
 }

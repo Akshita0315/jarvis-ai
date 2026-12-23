@@ -182,12 +182,13 @@ class PolicyResult {
   }
 }
 
-/// What may be sent to Claude about a command: either [problem], written to be
+/// What may be sent to the language model about a command: either [problem], written to be
 /// spoken, or the rest.
 class SmartRequest {
   SmartRequest({
     required this.words,
     required this.tools,
+    required this.apps,
     required this.locked,
     this.problem,
   });
@@ -195,6 +196,9 @@ class SmartRequest {
   String words;
 
   List<String> tools;
+
+  /// The names of the apps the user allowed.
+  List<String> apps;
 
   bool locked;
 
@@ -204,6 +208,7 @@ class SmartRequest {
     return <Object?>[
       words,
       tools,
+      apps,
       locked,
       problem,
     ];
@@ -217,8 +222,9 @@ class SmartRequest {
     return SmartRequest(
       words: result[0]! as String,
       tools: (result[1]! as List<Object?>).cast<String>(),
-      locked: result[2]! as bool,
-      problem: result[3] as String?,
+      apps: (result[2]! as List<Object?>).cast<String>(),
+      locked: result[3]! as bool,
+      problem: result[4] as String?,
     );
   }
 
@@ -231,7 +237,7 @@ class SmartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(locked, other.locked) && _deepEquals(problem, other.problem);
+    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(problem, other.problem);
   }
 
   @override
@@ -240,7 +246,7 @@ class SmartRequest {
 
   @override
   String toString() {
-    return 'SmartRequest(words: $words, tools: $tools, locked: $locked, problem: $problem)';
+    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, problem: $problem)';
   }
 }
 
@@ -346,8 +352,8 @@ class JarvisDeviceApi {
 
   /// Send only what this returns, never the words themselves: it holds back
   /// codes and passwords.
-  Future<SmartRequest> forClaude(String session) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forClaude$pigeonVar_messageChannelSuffix';
+  Future<SmartRequest> forModel(String session) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forModel$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -403,9 +409,9 @@ class JarvisDeviceApi {
     return pigeonVar_replyValue as String?;
   }
 
-  /// The user's own key for Claude, which is stored encrypted.
-  Future<String?> readClaudeKey() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readClaudeKey$pigeonVar_messageChannelSuffix';
+  /// The user's own key for the language model, which is stored encrypted.
+  Future<String?> readAiKey() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readAiKey$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -422,8 +428,8 @@ class JarvisDeviceApi {
     return pigeonVar_replyValue as String?;
   }
 
-  Future<void> saveClaudeKey(String? key) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveClaudeKey$pigeonVar_messageChannelSuffix';
+  Future<void> saveAiKey(String? key) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveAiKey$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

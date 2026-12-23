@@ -33,18 +33,22 @@ class PolicyResult {
   String dataJson;
 }
 
-/// What may be sent to Claude about a command: either [problem], written to be
+/// What may be sent to the language model about a command: either [problem], written to be
 /// spoken, or the rest.
 class SmartRequest {
   SmartRequest({
     required this.words,
     required this.tools,
+    required this.apps,
     required this.locked,
     this.problem,
   });
 
   String words;
   List<String> tools;
+
+  /// The names of the apps the user allowed.
+  List<String> apps;
   bool locked;
   String? problem;
 }
@@ -64,7 +68,7 @@ abstract class JarvisDeviceApi {
 
   /// Send only what this returns, never the words themselves: it holds back
   /// codes and passwords.
-  SmartRequest forClaude(String session);
+  SmartRequest forModel(String session);
 
   /// Speaks part of a reply to a spoken command that is still arriving.
   void say(String session, String sentence);
@@ -75,9 +79,9 @@ abstract class JarvisDeviceApi {
   @asyncCallback
   String? ask(String session, String question);
 
-  /// The user's own key for Claude, which is stored encrypted.
-  String? readClaudeKey();
-  void saveClaudeKey(String? key);
+  /// The user's own key for the language model, which is stored encrypted.
+  String? readAiKey();
+  void saveAiKey(String? key);
 
   void stopEverything();
 
