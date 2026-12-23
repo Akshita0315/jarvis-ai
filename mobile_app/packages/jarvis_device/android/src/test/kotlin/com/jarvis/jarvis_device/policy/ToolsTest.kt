@@ -104,6 +104,7 @@ class ToolsTest {
         val gate = AppGate(FakeStore(), { listOf() }, { setOf() })
         val screen = ScreenControl(gate, FakeScreen(), { false }) { _, _ -> }
         val runner = ActionRunner(
+            AppGate(FakeStore(), { emptyList() }, { emptySet() }),
             phone, screen, NotificationControl(gate, FakeNotifications()),
             ChatControl(gate, phone, FakeScreen(), { false }) { _, _ -> }, Memories({ null }, {}),
         ) { Bench.NOW }
@@ -189,8 +190,14 @@ class ToolsTest {
             assertEquals(setOf("ScreenService.kt"), usedIn(use))
         }
         assertEquals(setOf("PolicyEngine.kt", "ConfirmActivity.kt"), usedIn("answer("))
-        assertEquals(setOf("PolicyEngine.kt", "VoiceLoop.kt"), usedIn("answerSpoken("))
+        assertEquals(
+            setOf("PolicyEngine.kt", "VoiceLoop.kt", "LaptopConversation.kt"), usedIn("answerSpoken("),
+        )
         assertEquals(setOf("PolicyEngine.kt", "VoiceLoop.kt"), usedIn("Origin.VOICE"))
+        assertEquals(setOf("PolicyEngine.kt", "LaptopConversation.kt", "SafetyActivity.kt"), usedIn("Origin.LAPTOP"))
+        // Only a message that was decrypted, fresh and new may reach the conversation.
+        assertEquals(setOf("LinkService.kt"), usedIn("laptop?.receive("))
+        assertEquals(setOf("LaptopLink.kt"), usedIn("inbox().open("))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("engine.resume("))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("dryRun = false"))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("allowedApps +="))

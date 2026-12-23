@@ -85,7 +85,7 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
   ),
   SetupItem.permission(
     'Photos',
-    'Share your newest photo or screenshot after you say yes. Allow all',
+    'Find pictures by name, and share your newest one after you say yes. Allow all',
     Permission.photos,
   ),
 ];

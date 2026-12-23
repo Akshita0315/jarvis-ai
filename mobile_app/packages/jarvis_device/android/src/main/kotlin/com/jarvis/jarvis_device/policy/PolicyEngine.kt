@@ -40,7 +40,7 @@ internal class Confirmation(
  * There is deliberately no way for Flutter or a language model to
  * confirm an action, turn JARVIS back on or loosen a rule: [answer], [resume]
  * and [practise] are only for the native screens, and [answerSpoken] only for
- * the native microphone. Use from the main thread.
+ * the native microphone and the paired laptop. Use from the main thread.
  */
 internal class PolicyEngine(
     private val store: SafetyStore,
@@ -160,6 +160,9 @@ internal class PolicyEngine(
         if (session.origin == Origin.APP) {
             throw ToolError("needs_voice", "That needs your spoken command, not a typed one.")
         }
+        if (session.origin == Origin.LAPTOP && isLocked() && !action.runsLockedFromLaptop) {
+            throw ToolError("locked", UNLOCK)
+        }
         limit.check()
         if (pending != null) throw ToolError("busy", "Answer the other question first.")
         val confirmation = Confirmation(UUID.randomUUID().toString(), action, session, reply)
@@ -189,8 +192,17 @@ internal class PolicyEngine(
         pending(id)?.let { it.expiresAt = it.expiresAt ?: (uptime() + CONFIRM_MS) }
     }
 
+    /** The question moves from the laptop to the phone's screen, so its time starts anew. */
+    fun askAgain(id: String) {
+        pending(id)?.expiresAt = null
+    }
+
     /** The user's own answer. An answer to an old question does nothing. */
-    fun answer(id: String, yes: Boolean) {
+    fun answer(id: String, yes: Boolean) = answer(id, yes, mayBeLocked = false)
+
+    fun cancel(id: String) = answer(id, false)
+
+    private fun answer(id: String, yes: Boolean, mayBeLocked: Boolean) {
         val question = pending(id) ?: return
         val expiresAt = question.expiresAt
         pending = null
@@ -200,7 +212,7 @@ internal class PolicyEngine(
             store.stopped -> ToolError("stopped", STOPPED)
             expiresAt == null -> ToolError("not_shown", "You had not seen that question yet.")
             uptime() >= expiresAt -> return expire(question)
-            isLocked() -> ToolError("locked", UNLOCK)
+            isLocked() && !mayBeLocked -> ToolError("locked", UNLOCK)
             else -> null
         }
         if (problem != null) return refuse(question, problem)
@@ -213,17 +225,26 @@ internal class PolicyEngine(
      * unclear words change nothing. While the speaker is playing something, a
      * yes only counts on screen, because it may not be the user's voice. The
      * same goes when it is not [surelyUser]. Anyone may say no.
+     *
+     * The user allowed calls and SMS on a locked phone, but only after such a
+     * yes through the laptop.
      */
     fun answerSpoken(id: String, words: String, surelyUser: Boolean = true): Boolean {
         val question = pending(id) ?: return true
+        val fromLaptop = question.session.origin == Origin.LAPTOP
         when {
             STOP.matches(words) -> stop()
             SpokenAnswer.isNo(words) -> answer(id, false)
-            SpokenAnswer.isYes(words, question.action) && surelyUser && !isMediaPlaying() -> answer(id, true)
+            SpokenAnswer.isYes(words, question.action) && surelyUser &&
+                // The laptop does not hear what the phone plays.
+                (fromLaptop || !isMediaPlaying()) ->
+                answer(id, true, mayBeLocked = fromLaptop && question.action.runsLockedFromLaptop)
             else -> return false
         }
         return true
     }
+
+    private val Action.runsLockedFromLaptop get() = this is PlaceCall || this is SendSms
 
     /** No answer in time counts as a no. */
     fun expire(id: String) {

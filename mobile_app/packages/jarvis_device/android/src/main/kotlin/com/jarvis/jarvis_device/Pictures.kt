@@ -15,7 +15,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** Finds the newest picture and hands it to Android's share screen. */
+/** Finds pictures by name, and hands the newest one to Android's share screen. */
 internal class Pictures(private val context: Context, private val launcher: Launcher) : FileAccess {
     override fun newest(kind: SharedKind): SharedFile? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -38,6 +38,19 @@ internal class Pictures(private val context: Context, private val launcher: Laun
         }
     }
 
+    override fun picturesNamed(words: List<String>): List<String> {
+        val name = Media.DISPLAY_NAME
+        val rows = context.contentResolver.query(
+            Media.EXTERNAL_CONTENT_URI, arrayOf(name),
+            words.joinToString(" AND ") { "$name LIKE ? ESCAPE '!'" },
+            words.map { "%${it.replace(Regex("[!%_]"), "!$0")}%" }.toTypedArray(),
+            "${Media.DATE_MODIFIED} DESC",
+        ) ?: return emptyList()
+        return rows.use {
+            buildList { while (size < MOST_NAMES && it.moveToNext()) it.getString(0)?.let(::add) }
+        }
+    }
+
     override fun share(file: SharedFile) {
         val picture = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, file.id)
         val send = Intent(Intent.ACTION_SEND)
@@ -47,5 +60,9 @@ internal class Pictures(private val context: Context, private val launcher: Laun
         // The share screen passes the permission on to the app the user picks.
         send.clipData = ClipData.newRawUri(null, picture)
         launcher.start(Intent.createChooser(send, null))
+    }
+
+    private companion object {
+        const val MOST_NAMES = 20
     }
 }

@@ -2,7 +2,7 @@
 
 Control an Android phone by voice. The phone app works on its own: it needs no PC and no server. Set phrases run with no network. If the user adds an NVIDIA key, commands in other words go straight from the phone to a language model there, which proposes tools that the phone runs. It can also work through the screens of the apps the user ticked.
 
-**Status:** all milestones, (a) to (f), and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Optional voice matching is not built. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
+**Status:** all milestones, (a) to (f), and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Voice matching is built for the laptop and the phone. The laptop can send commands to the phone once they are linked: see [phone-link.md](phone-link.md). What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
 
 ## Overview
 

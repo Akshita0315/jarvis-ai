@@ -52,6 +52,7 @@ internal object Tools {
         "open_url" to { it.url("url") },
         "get_time" to { GetTime },
         "get_weather" to { GetWeather(it.text("place", 100)) },
+        "search_phone" to { SearchPhone(it.text("query", 100)) },
         "find_contact" to { FindContact(it.text("name", 100)) },
         "place_call" to { PlaceCall(it.text("to", 100)) },
         "send_sms" to { SendSms(it.text("to", 100), it.text("message", 1000)) },

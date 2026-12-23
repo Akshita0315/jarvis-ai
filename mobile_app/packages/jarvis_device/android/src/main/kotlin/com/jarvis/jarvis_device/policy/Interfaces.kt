@@ -82,6 +82,12 @@ internal interface CalendarAccess {
 /** Finds pictures for [Resolver], which cannot open or share them. */
 internal interface FileLookup {
     fun newest(kind: SharedKind): SharedFile?
+
+    /**
+     * Names of pictures that hold every one of [words], the newest first. Other
+     * files would need access to all of them, which is ruled out.
+     */
+    fun picturesNamed(words: List<String>): List<String>
 }
 
 internal interface FileAccess : FileLookup {

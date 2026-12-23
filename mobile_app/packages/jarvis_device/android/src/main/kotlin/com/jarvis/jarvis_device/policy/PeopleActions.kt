@@ -62,6 +62,18 @@ internal data class FindContact(val name: String) : Action {
     override val needsUnlock = true
 }
 
+/** Finds apps, contacts and pictures by name. It opens none of them. */
+internal data class SearchPhone(val query: String) : Action {
+    override val tool = "search_phone"
+    override val tier = Tier.READ_ONLY
+    override val description = "Search this phone for $query"
+    override val summary = ""
+    override val texts = listOf(query)
+    override val needsUnlock = true
+    // Anyone can choose the name of a file they send.
+    override val readsOutsideText = true
+}
+
 /** [person] is filled in by [Resolver], from the user's own contacts. */
 internal data class PlaceCall(
     val to: String, val person: Person? = null, val isEmergency: Boolean = false,

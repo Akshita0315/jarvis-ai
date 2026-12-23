@@ -127,6 +127,31 @@ In the app, allow **Notification access** and **Photos** (choose "Allow all"). I
 - [ ] "Share my latest photo", then "yes, share": Android's share screen opens with the newest photo. Close it. The same with "share my last screenshot".
 - [ ] Lock the phone: "read my notifications" asks you to unlock first.
 
+## Your voice only
+
+In Safety, choose **Follow only my voice**. It downloads 27 MB once and has you read ten sentences.
+
+- [ ] "Hey JARVIS", beep, "turn on the torch": works for you. **If nothing is ever recognized any more, this phone's recognizer does not take recorded sound:** choose Forget my voice and report it.
+- [ ] A friend says the same: nothing happens.
+- [ ] (C) You say "yes, send": it is sent. A friend says it: it is not, and Confirm on the screen still works.
+- [ ] "Forget my voice" asks for your fingerprint or PIN, and then the friend is heard again.
+
+## Commands from the laptop
+
+Set it up with [phone-link.md](phone-link.md). Teach the laptop your voice first.
+
+- [ ] `python -m voice.phone_link test` prints the battery level. Note how long it takes, also with the phone asleep for an hour.
+- [ ] "Open WhatsApp on my phone" and "turn on the torch on my phone", with the phone on mobile data.
+- [ ] A friend says the same to the laptop: nothing happens.
+- [ ] (C) "Text <contact> saying this is a test on my phone": the laptop reads out the name, the number and the text. "No" sends nothing. Again, and "yes, send": it arrives once.
+- [ ] (C) The same with the phone locked. Then a call. A WhatsApp message on the locked phone is refused.
+- [ ] (C) Wait 20 seconds after the question: nothing is sent.
+- [ ] "Search my phone for <a contact>": the laptop reads what was found. Locked: it asks you to unlock.
+- [ ] "Read my notifications on my phone".
+- [ ] While the phone works, its notification shows, and Stop there ends everything.
+- [ ] The activity log says "from your laptop".
+- [ ] Unlink on the phone: the laptop gets no answer any more.
+
 ## Guardrails
 
 Open **Safety** by tapping the "JARVIS is on" row.

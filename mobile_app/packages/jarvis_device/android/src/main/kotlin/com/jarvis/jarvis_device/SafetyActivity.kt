@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.jarvis.jarvis_device.policy.LogEntry
+import com.jarvis.jarvis_device.policy.Origin
 import com.jarvis.jarvis_device.voice.UserVoice
 
 /**
@@ -120,6 +121,23 @@ class SafetyActivity : Activity() {
             }
         }
 
+        val laptop = safety.link.laptop
+        text(
+            if (laptop != null) {
+                "Your laptop ${laptop.name} can send commands to this phone, in your voice only. " +
+                    "After your clear yes, it can also call and send SMS while this phone is locked."
+            } else {
+                "No laptop is linked, so commands only come from this phone."
+            },
+        )
+        if (laptop != null) {
+            button("Unlink ${laptop.name}") { safety.link.unlink(); showControls() }
+        } else {
+            button("Link a laptop") {
+                verify { startActivity(LinkActivity.intent(this@SafetyActivity)) }
+            }
+        }
+
         text("See how JARVIS asks before it sends or calls. Nothing is sent.")
         button("Practise a confirmation") {
             safety.engine.practise { say(it.message ?: "You confirmed. Nothing was sent.") }
@@ -194,6 +212,7 @@ class SafetyActivity : Activity() {
             "confirmed".takeIf { entry.confirmed },
             entry.outcome.name.lowercase().replace('_', ' '),
             entry.code?.replace('_', ' '),
+            "from your laptop".takeIf { entry.origin == Origin.LAPTOP },
         )
         return "$time\n${entry.tool.replace('_', ' ')} ${entry.summary}\n${details.joinToString(" · ")}"
     }

@@ -105,6 +105,9 @@ internal class FakePhone : PhoneControls {
         SharedKind.LATEST_PHOTO to SharedFile(7, LocalDateTime.of(2026, 12, 21, 18, 5)),
     )
     override fun newest(kind: SharedKind) = pictures[kind]
+    var pictureNames = listOf<String>()
+    override fun picturesNamed(words: List<String>) =
+        pictureNames.filter { file -> words.all { file.contains(it, ignoreCase = true) } }
     override fun share(file: SharedFile) = record("share ${file.id}")
 }
 
@@ -221,6 +224,7 @@ internal class Bench(
     val engine = PolicyEngine(
         store, log, gate(), Resolver(gate(), phone, phone, notificationControl()::newestFrom) { locked }, this,
         ActionRunner(
+            gate(),
             phone, screenControl(), notificationControl(),
             ChatControl(gate(), phone, screen, { store.stopped }, ::later), memories,
         ) { NOW },

@@ -732,6 +732,31 @@
       }
     },
     {
+      "name": "search_phone",
+      "description": "Find apps, contacts and pictures on the phone by name. It cannot find documents. Returns names only, and opens nothing.",
+      "platforms": [
+        "android"
+      ],
+      "tier": 0,
+      "offline": true,
+      "milestone": "f",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The name or part of it, without words such as 'file' or 'photo'.",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "find_contact",
       "description": "Look up contacts by name. Returns names and ids, never numbers. Use it when place_call or send_sms says that several match.",
       "platforms": [

@@ -149,4 +149,29 @@ void main() {
       'with a 0 percent chance of rain.',
     );
   });
+
+  test('what a search of the phone found', () async {
+    Object? found;
+    device.answer = (tool, args) => found! as Map<String, Object?>;
+    found = {
+      'query': 'asha',
+      'apps': <Object?>[],
+      'contacts': ['Asha Rao'],
+      'pictures': ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'],
+    };
+    expect(
+      await say('search my phone for asha'),
+      'Contact: Asha Rao. Pictures: a.jpg, b.jpg, c.jpg and 1 more.',
+    );
+    expect(last(), [
+      'search_phone',
+      {'query': 'asha'},
+    ]);
+    found = {'query': 'asha', 'contacts': null};
+    final nothing = await say('find asha on my phone');
+    expect(
+      nothing,
+      startsWith('I found no app, contact or picture called asha.'),
+    );
+  });
 }

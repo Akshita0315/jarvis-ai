@@ -12,9 +12,13 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.jarvis.jarvis_device.link.LaptopConversation
+import com.jarvis.jarvis_device.link.LaptopLink
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
 import com.jarvis.jarvis_device.policy.ChatControl
+import com.jarvis.jarvis_device.policy.Confirmation
+import com.jarvis.jarvis_device.policy.Confirmer
 import com.jarvis.jarvis_device.policy.Memories
 import com.jarvis.jarvis_device.policy.NotificationControl
 import com.jarvis.jarvis_device.policy.PolicyEngine
@@ -54,8 +58,9 @@ internal class Safety private constructor(private val context: Context) {
         store, log,
         apps = apps,
         resolver = Resolver(apps, phone, phone, notifications::newestFrom, isLocked),
-        confirmer = ScreenConfirmer(context),
+        confirmer = WhereAsked(ScreenConfirmer(context)),
         runner = ActionRunner(
+            apps,
             phone,
             ScreenControl(apps, screen, { store.stopped }, ::later),
             notifications,
@@ -72,6 +77,23 @@ internal class Safety private constructor(private val context: Context) {
     /** Set while the microphone is on. */
     var voice: VoiceLoop? = null
 
+    /** The user's laptop, and what it is asking for now. */
+    val link = LaptopLink(context)
+    var laptop: LaptopConversation? = null
+
+    /** Asks on the laptop if the command came from there, and on the screen otherwise. */
+    private inner class WhereAsked(private val screen: Confirmer) : Confirmer {
+        override fun ask(confirmation: Confirmation) {
+            val asker = laptop?.takeIf { it.owns(confirmation.session.id) }
+            if (asker != null) asker.ask(confirmation) else screen.ask(confirmation)
+        }
+
+        override fun dismiss() {
+            screen.dismiss()
+            laptop?.questionClosed()
+        }
+    }
+
     private fun later(delay: Long, step: () -> Unit) {
         Handler(Looper.getMainLooper()).postDelayed(step, delay)
     }
@@ -86,6 +108,7 @@ internal class Safety private constructor(private val context: Context) {
 
     /** Starts what Android only allows while JARVIS is on screen. */
     fun appOpened() {
+        link.start()
         if (preferences.wantsListening && !store.stopped && voice == null && mayListen()) {
             ListeningService.start(context)
         }

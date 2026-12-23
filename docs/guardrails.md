@@ -26,7 +26,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 
 | Tier | Rule | Tools |
 |---|---|---|
-| 0 | Read only, no question | `get_device_status`, `open_app`, `find_contact`*, `list_calendar_events`*, `search_memories`*, `get_time`, `get_weather`, `list_notifications`*, `get_now_playing` |
+| 0 | Read only, no question | `get_device_status`, `open_app`, `find_contact`*, `search_phone`*, `list_calendar_events`*, `search_memories`*, `get_time`, `get_weather`, `list_notifications`*, `get_now_playing` |
 | 1 | Reversible, no question | `set_flashlight`, `set_volume`, `set_brightness`, `set_do_not_disturb`, `media_control`, `set_alarm`, `set_timer`, `set_reminder`, `open_settings_panel`, `web_search`, `navigate_to`, `read_screen`*, `scroll`*, `wait_for_element`*, `take_screenshot`*, `global_action`, `open_notification`*, `read_chat`* |
 | 2 | A yes every time, phone unlocked | `open_url`, `place_call`, `send_sms`, `send_chat_message`, `create_calendar_event`, `update_calendar_event`, `save_memory`, `tap_element`, `type_text`, `reply_to_notification`, `dismiss_notifications`, `share_file` |
 | 3 | Forbidden: no such action exists | Factory reset, installing or removing apps, permissions, screen lock, device admin, developer options, payments, deleting files, photos, contacts, messages or events, accounts, passwords, loosening these rules |
@@ -35,7 +35,8 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 
 - `tap_element` and `type_text` are Tier 1 for ordinary steps if the user chose that: see "Using apps without asking each time".
 - `open_url` is Tier 1 when the user named that exact address. Only `https`, and always in a browser.
-- Once a command has read outside text (calendar, screen, chats, notifications, what is playing), `web_search`, `navigate_to`, `open_url` and `get_weather` become Tier 2, because they could carry that text away.
+- `search_phone` finds apps, contacts and pictures by name and opens nothing. Documents would need access to all files, which is on the list of permissions JARVIS never asks for.
+- Once a command has read outside text (picture names, calendar, screen, chats, notifications, what is playing), `web_search`, `navigate_to`, `open_url` and `get_weather` become Tier 2, because they could carry that text away.
 - `open_app` opens only apps ticked in Safety. New apps start unticked.
 - **Calls and messages:** the question gives the contact, the number and the whole text. When several contacts or numbers fit, JARVIS says so and does nothing. A number that is not in the contacts must have been said by the user in that command. Codes such as `*21#` are never dialled, and messages do not go to short numbers.
 - An **emergency number** only opens the dialler, so it needs no yes and works on a locked phone.
@@ -91,12 +92,23 @@ Android hands every new notification to an app with notification access. JARVIS 
 - Before opening, answering or dismissing, JARVIS reads the notification again. If anything in it has changed, even just a new message, it does nothing.
 - **Sharing** offers only the newest camera photo or screenshot. The question gives its date and time, and the user picks the app and the person on Android's share screen.
 
+## Commands from the laptop
+
+The user may link **one** laptop, in Safety, with a fingerprint or PIN and a QR code. These are exceptions that the user approved in December 2026, for that laptop only; everything else still comes from the phone alone. How it works is in [phone-link.md](phone-link.md).
+
+- **What it can do:** send the user's words. They go through the same policy engine, with the same tiers, apps, limits, dry run and log. It cannot turn JARVIS back on or loosen a rule. "Jarvis stop on my phone" works.
+- **Whose voice:** the laptop sends a command only if it recognized the user's voice, and nothing at all before it has learned that voice. The phone trusts the laptop on this, so whoever controls the laptop's Windows account could send commands: unlink it if it is lost.
+- **A yes** can be spoken to the laptop. It reads out the person, the number and the whole text; then "yes, send" must come within 15 seconds and match the voice more closely. If the laptop is unsure, it asks once more, and after that only a tap on the unlocked phone counts.
+- **Locked phone:** calls and SMS also work after such a yes. Everything else that needs a yes or shows private things, including WhatsApp, still needs the phone unlocked.
+- **"Use apps without asking each time"** does not apply to commands from the laptop.
+- **Messages** between the two are encrypted end to end, count once and only for 20 seconds. Anything else that Firebase delivers is dropped unread. A notification shows while the phone works for the laptop, and its Stop button is the kill switch.
+
 ## Rules
 
 | Rule | Now | Later |
 |---|---|---|
 | Confirmation | Native screen, also read aloud while listening is on. Tap Confirm, or say "yes" plus the action ("yes, send"); a plain "yes" is not enough. 15 seconds from the end of the question; one action, one use | |
-| Locked phone | Tier 2 needs Android's own unlock first | |
+| Locked phone | Tier 2 needs Android's own unlock first, except calls and SMS confirmed through the laptop | |
 | Limits | 3 confirmed actions a minute. 3 failures in 5 minutes lock Tier 2 for 10 minutes, across restarts | |
 | Kill switch | Notification button, app button, typed "Jarvis stop", or "Hey JARVIS, stop". "Stop" alone, in a conversation without the wake word, only ends the conversation. It also turns the microphone off. Turning it back on needs fingerprint or PIN | "Jarvis stop" without "Hey" needs a wake word model of its own |
 | Codes and passwords | An action containing one is refused. They are removed from screens and notifications before anything else sees them | |
@@ -104,10 +116,10 @@ Android hands every new notification to an app with notification access. JARVIS 
 | Activity log | Every action, tier, confirmation and result. On the phone only, not backed up, never the user's own words | |
 | Dry run | Runs every check and says what would happen | |
 | Crash | Open questions are dropped. An interrupted action is marked "unknown" and never repeated | |
-| Whose voice | A conversation starts with the wake word. For about 10 seconds after a reply, commands work without it; Safety can switch that off, and back on with a fingerprint or PIN. While JARVIS speaks, a voice can only make it stop, never give a command. Nothing can cut a question short | Optional voice matching. Until then, **anyone near the phone can give commands**, including a spoken yes while it is unlocked |
+| Whose voice | A conversation starts with the wake word. For about 10 seconds after a reply, commands work without it; Safety can switch that off, and back on with a fingerprint or PIN. While JARVIS speaks, a voice can only make it stop, never give a command. Nothing can cut a question short. Once the user taught JARVIS their voice in Safety, other voices are ignored, and a yes to a Tier 2 action needs a closer match or a tap. If the voice cannot be checked, JARVIS takes no commands. Until a voice is learned, **anyone near the phone can give commands**, including a spoken yes while it is unlocked | |
 | Sound from the phone | While media, a game or a call plays aloud, only media, volume, "what's playing" and stop commands work, a yes must be tapped, and JARVIS does not listen on after a reply. It does not during a call either. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
 | Raw audio | Kept in memory only; speech is recognized on the phone | Any cloud option must start switched off |
-| Network | The phone makes every request, over TLS. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. In a conversation this includes what people nearby say in the seconds after a reply. Words with a code or password are not sent. Contact numbers are never sent | |
+| Network | The phone makes every request, over TLS. The one exception is a linked laptop, see above. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. In a conversation this includes what people nearby say in the seconds after a reply. Words with a code or password are not sent. Contact numbers are never sent | |
 
 ## Limits of this design
 

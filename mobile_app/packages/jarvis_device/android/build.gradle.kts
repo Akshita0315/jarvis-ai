@@ -50,6 +50,10 @@ android {
 dependencies {
     // Runs the wake word models.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Brings commands from the user's laptop, and scans its code once. Both are part of
+    // Google Play services. They are only used after the user linked a laptop.
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Newer versions crash on Windows with the C++ library that JDKs still include.
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.17.3")
     testImplementation("junit:junit:4.13.2")

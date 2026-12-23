@@ -14,9 +14,10 @@ from openwakeword.model import Model
 
 # Import local computer-control functions
 try:
-    from . import system_control
+    from . import phone_link, system_control
     from .speaker_check import Verdict, VoiceCheckError, load_check
 except ImportError:
+    import phone_link
     import system_control
     from speaker_check import Verdict, VoiceCheckError, load_check
 
@@ -42,6 +43,10 @@ CURRENT_SESSION_ID = str(uuid4())
 # Recognises the user's voice. None until they taught it with
 # "python -m voice.speaker_check learn".
 VOICE_CHECK = None
+
+# The user's phone. None until it was linked with
+# "python -m voice.phone_link pair".
+PHONE = None
 
 
 # --------------------------------------------------
@@ -329,7 +334,8 @@ def is_yes_to_pending(command):
     )
 
 
-def listen():
+def hear():
+    """Listens once. Returns the user's words and how their voice scored."""
 
     print("\nListening for your command...")
 
@@ -359,12 +365,7 @@ def listen():
 
         print(f"You: {command}")
 
-        if is_yes_to_pending(command) and not is_users_voice(
-            result, strict=True
-        ):
-            return None
-
-        return command.strip()
+        return command.strip(), result
 
     except sr.UnknownValueError:
 
@@ -388,6 +389,64 @@ def listen():
         print(f"Listening error: {error}")
 
         return None
+
+
+def listen():
+
+    heard = hear()
+
+    if heard is None:
+        return None
+
+    command, result = heard
+
+    if is_yes_to_pending(command) and not is_users_voice(
+        result, strict=True
+    ):
+        return None
+
+    return command
+
+
+# --------------------------------------------------
+# THE USER'S PHONE
+# --------------------------------------------------
+
+def hear_for_phone():
+    """The user's words, and whether it was surely their voice."""
+
+    heard = hear()
+
+    if heard is None:
+        return None
+
+    command, result = heard
+
+    return command, (
+        VOICE_CHECK.judge(result, strict=True) is Verdict.MATCH
+    )
+
+
+def run_on_phone(command):
+
+    if PHONE is None:
+
+        speak(
+            "Your phone is not linked yet. "
+            "Run phone link pair on this laptop first."
+        )
+
+    elif VOICE_CHECK is None:
+
+        # The user wants only their own voice to reach the phone.
+        speak(
+            "I must know your voice before I send anything to your phone. "
+            "Run speaker check learn first."
+        )
+
+    else:
+
+        PHONE.run(command, speak, hear_for_phone)
 
 
 # --------------------------------------------------
@@ -544,6 +603,15 @@ def process_command(command):
 
         return False
 
+    # "Open WhatsApp on my phone" is for the phone.
+    place, command = phone_link.route(command)
+
+    if place == "phone":
+
+        run_on_phone(command)
+
+        return True
+
     # Check local computer-control commands first.
     local_response = handle_local_command(command)
 
@@ -642,7 +710,17 @@ def continuous_conversation():
 
 def main():
 
-    global VOICE_CHECK
+    global VOICE_CHECK, PHONE
+
+    try:
+
+        PHONE = phone_link.load_link()
+
+    except phone_link.PhoneLinkError as error:
+
+        print(f"Phone link error: {error.__cause__}")
+
+        speak(str(error))
 
     try:
 

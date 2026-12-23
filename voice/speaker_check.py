@@ -249,7 +249,7 @@ def _crypt(function, data):
     if not function(
         ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)
     ):
-        raise OSError("Windows could not encrypt or decrypt the voiceprint.")
+        raise OSError("Windows could not encrypt or decrypt the file.")
 
     try:
         return ctypes.string_at(result.data, result.size)

@@ -195,6 +195,7 @@ String describe(String tool, Map<String, Object?> data) => switch (tool) {
   'read_chat' => _chat(data),
   'save_memory' => 'Okay, I will remember that.',
   'search_memories' => _memories(data),
+  'search_phone' => _found(data),
   'get_weather' => _weather(data),
   _ => 'Done.',
 };
@@ -277,6 +278,27 @@ String _memories(Map<String, Object?> data) {
   return [
     'You told me:',
     for (final one in all.take(5)) _sentence(one),
+  ].join(' ');
+}
+
+String _found(Map<String, Object?> data) {
+  String names(String kind, String key) {
+    final all = (data[key] as List?)?.cast<String>() ?? const [];
+    if (all.isEmpty) return '';
+    final more = all.length > 3 ? ' and ${all.length - 3} more' : '';
+    return '${all.length == 1 ? kind : '${kind}s'}: ${all.take(3).join(', ')}$more.';
+  }
+
+  final found = [
+    names('App', 'apps'),
+    names('Contact', 'contacts'),
+    names('Picture', 'pictures'),
+  ].where((text) => text.isNotEmpty);
+  return [
+    if (found.isEmpty)
+      'I found no app, contact or picture called ${data['query']}. I cannot '
+          'search documents.',
+    ...found,
   ].join(' ');
 }
 

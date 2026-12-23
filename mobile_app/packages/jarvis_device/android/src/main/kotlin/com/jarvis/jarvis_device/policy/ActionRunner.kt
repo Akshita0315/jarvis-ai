@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter
 
 /** Carries out actions. Only [PolicyEngine] may call it. */
 internal class ActionRunner(
+    private val apps: AppGate,
     private val phone: PhoneControls,
     private val screen: ScreenControl,
     private val notifications: NotificationControl,
@@ -104,6 +105,19 @@ internal class ActionRunner(
                     mapOf("contact_id" to session.remember(it), "name" to it.name, "label" to it.label)
                 },
         )
+        is SearchPhone -> {
+            val words = action.query.split(Regex("[\\s,.?!]+")).filter {
+                it.isNotEmpty() && it.lowercase() !in UNSAID
+            }
+            if (words.isEmpty()) throw ToolError("no_name", "Tell me what name to look for.")
+            val name = words.joinToString(" ")
+            mapOf(
+                "query" to name,
+                "apps" to apps.named(words).take(MOST_FOUND),
+                "contacts" to contactsNamed(name),
+                "pictures" to phone.picturesNamed(words).map(Sensitive::redact),
+            )
+        }
         is PlaceCall -> {
             val person = checkNotNull(action.person)
             if (action.isEmergency) phone.openDialler(person.number) else phone.call(person.number)
@@ -155,6 +169,13 @@ internal class ActionRunner(
         is ScreenAction, is ChatAction -> error("Handled in run")
     }
 
+    /** Null when the user did not allow contacts: the rest can still be searched. */
+    private fun contactsNamed(name: String) = try {
+        People.bestMatches(name, phone.contactsLike(name)).map { it.name }.distinct().take(MOST_FOUND)
+    } catch (_: ToolError) {
+        null
+    }
+
     private fun target(level: Int?, change: Int?, current: () -> Int) =
         level ?: (current() + change!!).coerceIn(0, 100)
 
@@ -162,5 +183,11 @@ internal class ActionRunner(
 
     private companion object {
         const val MOST_EVENTS = 50
+        const val MOST_FOUND = 10
+
+        /** Words around a name, which are not in it. */
+        val UNSAID = setOf(
+            "a", "an", "the", "my", "file", "files", "photo", "photos", "picture", "pictures", "app", "contact", "called", "named", "any", "some",
+        )
     }
 }

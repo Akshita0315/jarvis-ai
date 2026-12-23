@@ -1,0 +1,23 @@
+{
+  "secret": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "box": "af1351f1abe9083dcfbedfef727621f5e8eb2d46ebc8b19cfaa3a766b19e64c3",
+  "to_phone": {
+    "message": {
+      "command": "c1",
+      "type": "answer",
+      "time": 1700000000000,
+      "words": "yes, send",
+      "sure": true
+    },
+    "sealed": "AAECAwQFBgcICQoLzYQVVCRtEtZmx3bWzgVLjyLgqsh8LoE3ldRgKzDFNovFcqCns4sTI1Qfggg_u5H_wfyG-rsRM3vsu5edpDgrAU9wJF2f3ambeqSPNGtxZnJBNlwVQoskLkA2MVYsezviXddvkcB6Svf8-K8tM2g"
+  },
+  "to_laptop": {
+    "message": {
+      "command": "c1",
+      "type": "say",
+      "text": "Gr\u00f6\u00dfe 5 \u20b9",
+      "part": 2
+    },
+    "sealed": "AAECAwQFBgcICQoLe5afFAKlGrhJG8QeXN7YDvpISZBJ1sSqoHdLejxEpFjoEOaDl4J4P2rudgPjkX9dPwo3zP45LIDL7QHRCYVXSyXB3EQQFn6-AQhGgXyz9ms0e8Mrx82v4zUXEmTlk4g"
+  }
+}

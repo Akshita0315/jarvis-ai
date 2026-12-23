@@ -118,6 +118,7 @@
     {"tool": "place_call", "ask": {"to": "Who should I call?"}, "phrases": ["make a (?:phone )?call", "call someone"]},
     {"tool": "place_call", "phrases": ["(?:call|dial|ring up|phone up|make a call to) {to:name}"]},
 
+    {"tool": "search_phone", "phrases": ["search (?:my|the|this) (?:phone|mobile) for {query:text}", "(?:search for|search|find|look for) {query:text} (?:on|in) (?:my|the|this) (?:phone|mobile)"]},
     {"tool": "web_search", "phrases": ["(?:search|google)(?: the)?(?: web| google| internet| online)? for {query:text}", "(?:search|google) {query:text}"]}
   ]
 }

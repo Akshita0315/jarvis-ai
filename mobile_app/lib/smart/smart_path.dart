@@ -27,6 +27,7 @@ class SmartPath {
   /// Results that hold text written by other people.
   static const _outsideText = {
     'find_contact',
+    'search_phone',
     'list_calendar_events',
     'read_screen',
     'tap_element',

@@ -1,7 +1,10 @@
 package com.jarvis.jarvis_device.policy
 
-/** Where a command came from. Only [VOICE] may reach actions that need a yes. */
-internal enum class Origin { VOICE, APP, SAFETY_SCREEN }
+/**
+ * Where a command came from. Only [VOICE] and [LAPTOP] may reach actions that
+ * need a yes. [LAPTOP] is the user's voice too, heard by the one paired laptop.
+ */
+internal enum class Origin { VOICE, APP, SAFETY_SCREEN, LAPTOP }
 
 /**
  * One command from the user. Tools only run inside a session, and only native

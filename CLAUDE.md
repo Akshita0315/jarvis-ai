@@ -10,7 +10,7 @@ JARVIS is a personal voice assistant for Windows. It has five parts:
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (f), plus the native policy engine. Works without the PC: offline commands including WhatsApp, and anything else through NVIDIA's language model if the user adds a key, including work inside ticked apps. Unit tested; mostly not tried on a phone yet |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (f), plus the native policy engine. Works without the PC: offline commands including WhatsApp, and anything else through NVIDIA's language model if the user adds a key, including work inside ticked apps. Unit tested; mostly not tried on a phone yet. A linked laptop can send it commands through Firebase |
 | Phone API (a second FastAPI app; Claude) | `backend/phone/` | Implemented, but the app no longer uses it |
 | Shared tool catalog and phrases | `shared/` | Used by the phone app and the Windows client |
 
@@ -37,7 +37,7 @@ Run everything from the repository root in PowerShell; `backend` and `database` 
 `requirements.txt` is **incomplete**: these are imported by the code and present in the current `.venv`, but not listed. A fresh environment also needs:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install pymongo pyttsx3 SpeechRecognition sounddevice numpy openwakeword onnxruntime
+.\.venv\Scripts\python.exe -m pip install pymongo pyttsx3 SpeechRecognition sounddevice numpy openwakeword onnxruntime segno==1.6.6
 ```
 
 Installed versions: pymongo 4.19.0, pyttsx3 2.99, SpeechRecognition 3.17.0, sounddevice 0.5.6, numpy 2.5.4, openwakeword 0.6.0, onnxruntime 1.32.0. openWakeWord also needs its model files (`hey_jarvis_v0.1.onnx` and the shared feature models) in its package's `resources/models` folder. They are there in the current `.venv`; in a new one, run `openwakeword.utils.download_models()` if they are missing.
@@ -149,6 +149,13 @@ Tests use the real SDK with a fake network. They set `MONGODB_URI` themselves an
 - The voiceprint (`voice/private/voiceprint.bin`, git-ignored) is encrypted by Windows for this account. Never save recordings or commit it.
 - The wake word itself is not checked: anyone can wake JARVIS, but not command it. A good recording or a cloned voice can fool the check.
 
+`voice/phone_link.py`: sends commands such as "open WhatsApp on my phone" to the user's phone, from any network. Run it as `python -m voice.phone_link` with `pair`, `test` or `unpair`; `docs/phone-link.md` has the setup.
+
+- `route()` decides which device is meant, before `handle_local_command`. The phone gets the words, never tool calls, and its policy engine decides.
+- Commands go out through Firebase Cloud Messaging, answers come back through the Realtime Database, both encrypted. `Envelope.kt` must do the same as `seal`/`unseal`: `shared/link_cases.json` is run by both test suites.
+- Nothing is sent before the user's voice was learned. `sure` must stay the strict voice check: the phone sends messages on the strength of it.
+- `voice/private/phone_link.bin` holds the pairing secret and the Firebase service account, encrypted by Windows. Never print or commit them, or the two downloaded Firebase files.
+
 `voice/system_control.py`: `handle_local_command(text)` returns a string to speak, or `None` to pass the text to the LLM. Phrases are not matched here: `voice/command_grammar.py` matches them against `shared/grammar.json` and returns a tool name and arguments, and the `TOOLS` dictionary maps the tool to a function. Confirm and cancel words, and prompts for missing details, are still handled in `handle_local_command`.
 
 | Say | Effect |
@@ -169,7 +176,7 @@ Add apps, sites and folders through the `APPLICATIONS`, `WEBSITES` and `FOLDER_P
 
 ## Android app (`mobile_app/`)
 
-Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. All of them and the policy engine are written; optional voice matching is not. Voice is English only.
+Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/architecture.md` and `docs/guardrails.md` before changing the design, and update them when it changes. All of them, the policy engine and voice matching are written. Voice is English only.
 
 **The guardrails are a hard requirement.** Everything JARVIS does to the phone goes through the native policy engine; Flutter, the backend and the language model can only propose. Never add a Pigeon method that changes the phone, confirms an action, turns JARVIS back on or loosens a rule. Never add an action from the Tier 3 list in `docs/guardrails.md`.
 
@@ -177,8 +184,10 @@ Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/arc
 - `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone (with `People.kt` and `PhoneCalendar.kt`), and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
 - Screen control: `ScreenService.kt` is the accessibility service, which must never ask for events. `policy/ScreenActions.kt` holds the rules for what may be read, pressed and filled in, and `policy/ScreenControl.kt` checks them again right before acting, then returns the settled screen. `isOrdinary` decides what needs no yes when the user turned on "Use apps without asking each time" in Safety (`usesAppsFreely`, off by default); loosen it only if the user asks.
 - WhatsApp: `policy/ChatControl.kt` opens a chat by phone number, checks title, text and Send button right before pressing, and presses at most once. `ChatRules` in `policy/ChatActions.kt` finds the controls by WhatsApp's internal names (`entry`, `send`, `conversation_contact_name`, `message_text`, `status`, `date`); if sending or reading stops working after a WhatsApp update, look there. `policy/Memories.kt` keeps what the user asked to remember.
+- Laptop: `link/` receives commands from the one linked laptop. `PushService.kt` drops everything that `Inbox` (in `Envelope.kt`) does not accept, `LinkService.kt` runs meanwhile, and `LaptopConversation.kt` asks and answers through the laptop; it may cancel but never say yes except through `answerSpoken`. `Origin.LAPTOP` has exactly the exceptions listed in `docs/guardrails.md`; add none without the user's approval. Firebase is set up at run time from the QR code, so there is no `google-services.json` in the project.
 - Notifications: `NotificationService.kt` must never handle Android's events; it only looks when asked. `policy/NotificationActions.kt` holds the rules for what may be read out or answered, and `policy/NotificationControl.kt` checks the app before reading and the notification again before acting. `Pictures.kt` finds and shares the newest photo or screenshot.
 - `packages/jarvis_device/.../voice/`: `VoiceLoop.kt` decides whose turn it is to hear or speak and is tested on the PC. It listens on after a reply (`keepsTalking` in Safety, on by default) while `chances` last, and lets the user interrupt. Never recognize words while JARVIS speaks: what it reads out could become a command. `Interruption.kt` only notices a voice; measure before changing its numbers. `WakeWord.kt` runs the openWakeWord models in `src/main/assets/wakeword/` (non-commercial licence, see `LICENSE.md` there). `ListeningService.kt` keeps it running, and `Microphone.kt` and `Voice.kt` are the Android parts. Never store, log or send sound or recognized words.
+- The user's voice: `SpeakerCheck.kt` does the same as the laptop's `voice/speaker_check.py`, with the same model and limits; change both together. `UserVoice.kt` keeps the voiceprint and downloads the model, `LearnVoiceActivity.kt` teaches it. Once a voice is learned, `Recording.kt` records each sentence and passes it to Android's recognizer (`EXTRA_AUDIO_SOURCE`, not tried on the phone yet). If the voice cannot be checked, never fall back to hearing everyone.
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path.
 - `lib/router/fast_path.dart`: match, ask for what is missing, find where a contact's name ends, propose, and word the reply. Asking goes through `VoiceLoop.askMore`; an answer never counts as a yes. `command_router.dart` uses it first and the smart path otherwise.

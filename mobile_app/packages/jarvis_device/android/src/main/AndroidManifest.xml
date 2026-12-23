@@ -64,6 +64,24 @@
             android:exported="false"
             android:label="JARVIS voice"
             android:theme="@style/JarvisSafety"/>
+        <activity
+            android:name=".LinkActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:exported="false"
+            android:label="JARVIS laptop"
+            android:theme="@style/JarvisSafety"/>
+        <!-- Commands from the linked laptop. Without one, Firebase is never started. -->
+        <service android:name=".link.PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
+        <service
+            android:name=".link.LinkService"
+            android:exported="false"
+            android:foregroundServiceType="shortService"/>
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>
         <service
             android:name=".voice.ListeningService"
             android:exported="false"

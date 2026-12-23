@@ -32,6 +32,11 @@ internal class AppGate(
         }
     }
 
+    /** Installed apps that hold every one of [words] in their name, except protected ones. */
+    fun named(words: List<String>) = list().filter { (app, isProtected) ->
+        !isProtected && words.all { app.label.contains(it, ignoreCase = true) }
+    }.map { (app, _) -> app.label }
+
     /** The names of the apps the user has ticked. */
     fun allowed() = list().filter { (app, isProtected) -> !isProtected && isAllowed(app) }
         .map { (app, _) -> app.label }

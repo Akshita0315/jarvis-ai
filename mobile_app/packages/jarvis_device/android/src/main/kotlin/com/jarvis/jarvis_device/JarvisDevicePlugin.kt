@@ -47,10 +47,14 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
     }
 
     override fun say(session: String, sentence: String) {
-        safety.voice?.say(session, sentence)
+        val laptop = safety.laptop?.takeIf { it.owns(session) }
+        if (laptop != null) laptop.say(sentence) else safety.voice?.say(session, sentence)
     }
 
     override fun ask(session: String, question: String, callback: (Result<String?>) -> Unit) {
+        safety.laptop?.takeIf { it.owns(session) }?.let { laptop ->
+            return laptop.askMore(question) { callback(Result.success(it)) }
+        }
         val voice = safety.voice ?: return callback(Result.success(null))
         voice.askMore(session, question) { callback(Result.success(it)) }
     }
