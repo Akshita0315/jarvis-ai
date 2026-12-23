@@ -39,6 +39,13 @@ const firstPageNote =
     'they named nothing, ask which one, without any numbers. If the answer is '
     'right as it is, give it again.';
 
+/// Added when a command may go on from the last one, which was about [app].
+String stillInNote(String app) =>
+    'The last command was about the app $app. If this one goes on from it, as '
+    'in "and Infosys", do the same for the new thing: call search_in_app with '
+    '"$app". It goes back and searches by itself, so it does not matter what '
+    'is on the screen now. Do not offer to search the web instead.';
+
 /// Added to a command that was heard without "Hey JARVIS".
 const followUpNote =
     'Heard after your last reply, without your name. It may be the user going '

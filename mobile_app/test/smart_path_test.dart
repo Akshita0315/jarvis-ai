@@ -319,6 +319,86 @@ void main() {
       expect(device.spoken, ['One moment.']);
     });
 
+    group('from another page', () {
+      final page = [item('p1', 'Watchlist'), item('p2', 'Buy', 'button')];
+      List<String> steps() => [
+        for (final one in device.proposals)
+          one.$2 == 'global_action' ? 'back' : one.$2,
+      ];
+
+      setUp(() => device.tools = [...device.tools, 'global_action']);
+
+      test('goes back until there is a search', () async {
+        final answer = device.answer!;
+        device.answer = (tool, args) =>
+            tool == 'global_action' ? {} : answer(tool, args);
+        screens = [page, page, empty, results];
+        answers = [
+          uses([call('a', 'search_in_app', search)]),
+          says('Found it.'),
+        ];
+        await router.handle(command);
+        expect(steps(), [
+          ...['open_app', 'read_screen', 'back', 'read_screen'],
+          ...['back', 'read_screen', 'type_text'],
+        ]);
+        expect(jsonEncode(result(1)), contains('Tata Motors Ltd, NSE'));
+      });
+
+      test('opens an app again that going back has closed, once', () async {
+        screens = [page, page];
+        final answer = device.answer!;
+        device.answer = (tool, args) {
+          if (tool == 'global_action') {
+            device.failures['read_screen'] = 'app_not_allowed';
+            return {};
+          }
+          device.failures.clear();
+          return answer(tool, args);
+        };
+        answers = [
+          uses([call('a', 'search_in_app', search)]),
+          says('No search there.'),
+        ];
+        await router.handle(command);
+        expect(steps(), [
+          ...['open_app', 'read_screen', 'back', 'read_screen'],
+          ...['open_app', 'read_screen'],
+        ]);
+        expect(result(1)['hint'], contains('No search'));
+      });
+    });
+
+    test('a short follow-up stays in the app', () async {
+      device.tools = [...device.tools, 'web_search'];
+      answers = [for (var i = 0; i < 8; i++) says('Which stock?')];
+      await router.handle(command);
+
+      // With or without the wake word.
+      for (final (followUp, words) in [
+        (true, 'and Infosys'),
+        (false, 'what about Infosys'),
+        (true, 'search Infosys'),
+      ]) {
+        device.followUp = followUp;
+        requests.clear();
+        await router.handle(words);
+        expect(tools(0), isNot(contains('web_search')), reason: words);
+        expect(messages(0).last['content'], contains('about the app Groww'));
+      }
+
+      device.followUp = false;
+      for (final words in [
+        'who was the first person on the moon',
+        'and look for Infosys on the internet',
+      ]) {
+        requests.clear();
+        await router.handle(words);
+        expect(tools(0), contains('web_search'), reason: words);
+        expect(messages(0).last['content'], isNot(contains('about the app')));
+      }
+    });
+
     test('stops when the user says no, or the app has no search', () async {
       screens = [home, empty];
       device.failures['type_text'] = 'cancelled';
@@ -390,10 +470,10 @@ void main() {
       "what's new in the Groww app",
       'read a page from google play books',
     ]) {
-      expect(namesApp(words, apps), isTrue, reason: words);
+      expect(namedApp(words, apps), isNotNull, reason: words);
     }
     for (final words in ['how do plants grow', 'turn on the light', 'fax']) {
-      expect(namesApp(words, apps), isFalse, reason: words);
+      expect(namedApp(words, apps), isNull, reason: words);
     }
   });
 

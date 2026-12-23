@@ -131,6 +131,7 @@ In the app, allow **Notification access** and **Photos** (choose "Allow all"). I
 
 - [ ] With "Use apps without asking each time" on, ask for the price of a stock that is under "Recently viewed" in Groww: JARVIS searches for it, opens its page and says its price, not a percentage or NIFTY 50.
 - [ ] Say only "check the price on Groww": JARVIS asks which stock. Answer with just the name.
+- [ ] After a price, say "and Infosys", then "what about Wipro": JARVIS goes back, searches again in Groww and does not offer the web.
 
 ## Stopping
 

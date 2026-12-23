@@ -56,6 +56,7 @@ class SmartPath {
     'tap_element',
     'type_text',
   };
+  static const _mostBack = 4;
   static const _searchTool = {
     'type': 'function',
     'function': {
@@ -83,7 +84,8 @@ class SmartPath {
   static const _elsewhere = {'web_search', 'open_url'};
 
   /// Earlier commands that the model may refer back to. Never saved.
-  final _recent = <({DateTime at, String words, String reply})>[];
+  /// The app is the one that the command was about.
+  final _recent = <({DateTime at, String words, String reply, String? app})>[];
   static const _recentCount = 6;
   static const _recentTime = Duration(minutes: 15);
 
@@ -93,8 +95,27 @@ class SmartPath {
   Future<bool> isForApp(String session) async {
     if (!await isReady) return false;
     final request = await _device.forModel(session);
-    return request.problem == null && namesApp(request.words, request.apps);
+    return request.problem == null &&
+        (namedApp(request.words, request.apps) ?? _stillIn(request)) != null;
   }
+
+  /// The app of the last command, when this one seems to go on from it.
+  String? _stillIn(SmartRequest request) {
+    final last = _recent.lastOrNull;
+    if (last == null ||
+        request.locked ||
+        DateTime.now().difference(last.at) > _recentTime ||
+        !request.apps.contains(last.app) ||
+        _onTheWeb.hasMatch(request.words)) {
+      return null;
+    }
+    return request.followUp || goesOn(request.words) ? last.app : null;
+  }
+
+  static final _onTheWeb = RegExp(
+    r'\b(?:web|internet|online|google|browser|website)\b',
+    caseSensitive: false,
+  );
 
   /// [onProgress] gets what to say while a longer task is still running.
   Future<Reply> run(
@@ -111,6 +132,8 @@ class SmartPath {
     final now = DateTime.now();
     _recent.removeWhere((one) => now.difference(one.at) > _recentTime);
 
+    final named = namedApp(request.words, request.apps);
+    final stillIn = named == null ? _stillIn(request) : null;
     final messages = <Map<String, Object?>>[
       {'role': 'system', 'content': systemPrompt},
       // Someone else may be holding a locked phone.
@@ -126,10 +149,11 @@ class SmartPath {
             '${request.locked ? 'locked' : 'unlocked'}.\n'
             'Apps: ${request.apps.isEmpty ? 'none' : request.apps.join(', ')}.\n'
             '${request.followUp ? '$followUpNote\n' : ''}'
+            '${stillIn == null ? '' : '${stillInNote(stillIn)}\n'}'
             'Spoken command: ${request.words}',
       },
     ];
-    final isForApp = namesApp(request.words, request.apps);
+    final isForApp = named != null || stillIn != null;
     final names = {
       for (final name in request.tools)
         if (_catalog[name] != null && !(isForApp && _elsewhere.contains(name)))
@@ -152,10 +176,10 @@ class SmartPath {
     final known = StringBuffer(
       messages.skip(1).map((m) => m['content']).join(' '),
     );
-    var lookedUp = isForApp;
+    var lookedUp = named != null || stillIn != null && goesOn(request.words);
     var hasChecked = false;
     // What the first page of an app shows is often about something else.
-    var isFirstPage = isForApp;
+    var isFirstPage = lookedUp;
     var hasSaidWait = false;
     void sayWait() {
       if (!hasSaidWait) onProgress?.call('One moment.');
@@ -208,7 +232,12 @@ class SmartPath {
             continue;
           }
           if (text.isEmpty) return (text: 'Done.', ok: true);
-          _recent.add((at: now, words: request.words, reply: text));
+          _recent.add((
+            at: now,
+            words: request.words,
+            reply: text,
+            app: named ?? stillIn,
+          ));
           if (_recent.length > _recentCount) _recent.removeAt(0);
           return (text: text, ok: true);
         }
@@ -346,6 +375,24 @@ class SmartPath {
     last = await step('read_screen');
 
     var control = searchControl(last.$1);
+    // The app opens where it was left, such as on the page of another stock.
+    if (names.contains('global_action')) {
+      for (var tries = 0; tries < _mostBack; tries++) {
+        if (control != null || last.$1['status'] != 'done') break;
+        last = await step('global_action', {'action': 'back'});
+        if (last.$1['status'] != 'done') return last;
+        await Future<void>.delayed(_loading);
+        last = await step('read_screen');
+        if (last.$2 == null && last.$1['status'] == 'refused') {
+          // That was its first page, so going back has closed the app.
+          last = await step('open_app', {'name': input['app']});
+          if (last.$1['status'] != 'done') return last;
+          last = await step('read_screen');
+          tries = _mostBack;
+        }
+        control = searchControl(last.$1);
+      }
+    }
     if (control != null && control['kind'] != 'field') {
       last = await step('tap_element', {'element_id': control['element_id']});
       control = searchControl(last.$1, onlyFields: true);
@@ -428,18 +475,25 @@ bool showsResult(Map<String, Object?> result, String text) {
   );
 }
 
-/// Whether [words] name one of [apps] as the place to do something, as in
-/// "the price of Infosys on Groww".
-bool namesApp(String words, List<String> apps) {
+/// Whether [words] only make sense after the last command, as in "and Infosys".
+bool goesOn(String words) {
   final said = _plain(words);
-  return apps.any((app) {
+  return said.split(' ').length <= 2 ||
+      RegExp(r'^(?:and|also|now|then|what about|how about) ').hasMatch(said);
+}
+
+/// The one of [apps] that [words] name as the place to do something, as in
+/// "the price of Infosys on Groww".
+String? namedApp(String words, List<String> apps) {
+  final said = _plain(words);
+  return apps.where((app) {
     final name = _plain(app);
     return name.isNotEmpty &&
         RegExp(
           r'(?:^| )(?:on|in|inside|from|using|with|via|open|launch|start|check|use|to)'
           '(?: the| my)? ${RegExp.escape(name)}(?: |\$)',
         ).hasMatch(said);
-  });
+  }).firstOrNull;
 }
 
 /// Speech recognition writes "Groww" as "grow", so doubled letters count once.
