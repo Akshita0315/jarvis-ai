@@ -14,12 +14,21 @@ import 'prompt.dart';
 /// The model proposes tool calls. Each one goes to the policy engine like any
 /// other, and only what the engine reports goes back.
 class SmartPath {
-  SmartPath(this._device, this._executor, this._catalog, this._client);
+  SmartPath(
+    this._device,
+    this._executor,
+    this._catalog,
+    this._client, {
+    this._loading = const Duration(milliseconds: 700),
+  });
 
   final JarvisDeviceApi _device;
   final ToolExecutor _executor;
   final ToolCatalog _catalog;
   final NvidiaClient _client;
+
+  /// Before looking again for results that were not there yet.
+  final Duration _loading;
 
   /// Finding something in an app takes about six.
   static const _mostSteps = 25;
@@ -36,6 +45,38 @@ class SmartPath {
     'list_notifications',
     'get_now_playing',
     'read_chat',
+  };
+
+  /// Several steps in one, so that the model is not asked before each. Every
+  /// step still goes to the policy engine by itself, so this allows nothing new.
+  static const _searchInApp = 'search_in_app';
+  static const _searchSteps = {
+    'open_app',
+    'read_screen',
+    'tap_element',
+    'type_text',
+  };
+  static const _searchTool = {
+    'type': 'function',
+    'function': {
+      'name': _searchInApp,
+      'description':
+          'Find something by name inside an app, such as a stock, product, '
+          'song or person. Opens the app, uses its search and returns the '
+          'screen with the results, all in one step.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'app': {'type': 'string', 'description': "The app's name."},
+          'text': {
+            'type': 'string',
+            'description':
+                'Only the name to look for, in the words the user said.',
+          },
+        },
+        'required': ['app', 'text'],
+      },
+    },
   };
 
   /// These lead out of the app that the user named.
@@ -104,6 +145,7 @@ class SmartPath {
             'parameters': _catalog[name]!.inputSchema,
           },
         },
+      if (names.containsAll(_searchSteps)) _searchTool,
     ];
 
     // Everything that a number in the answer may come from.
@@ -112,6 +154,14 @@ class SmartPath {
     );
     var lookedUp = isForApp;
     var hasChecked = false;
+    // What the first page of an app shows is often about something else.
+    var isFirstPage = isForApp;
+    var hasSaidWait = false;
+    void sayWait() {
+      if (!hasSaidWait) onProgress?.call('One moment.');
+      hasSaidWait = true;
+    }
+
     try {
       for (var step = 0; step < _mostSteps; step++) {
         final answer = await _client.send(
@@ -128,6 +178,14 @@ class SmartPath {
           final text = answer.text;
           if (request.followUp && notForMe.hasMatch(text)) {
             return (text: '', ok: false);
+          }
+          if (isFirstPage && text.contains(RegExp(r'\d'))) {
+            isFirstPage = false;
+            messages.addAll([
+              {'role': 'assistant', 'content': text},
+              {'role': 'user', 'content': firstPageNote},
+            ]);
+            continue;
           }
           if (lookedUp && inventedNumber(text, known.toString()) != null) {
             if (hasChecked) {
@@ -168,11 +226,16 @@ class SmartPath {
           ],
         });
         for (final call in answer.calls) {
-          final (result, over) = await _run(session, call, names);
+          if (call.name == _searchInApp) sayWait();
+          final (result, over) = call.name == _searchInApp
+              ? await _search(session, call, names)
+              : await _run(session, call, names);
           if (over != null) return (text: over, ok: false);
           final json = jsonEncode(result);
           known.write(' $json');
-          lookedUp |= _outsideText.contains(call.name);
+          lookedUp |=
+              call.name == _searchInApp || _outsideText.contains(call.name);
+          isFirstPage &= const {'open_app', 'read_screen'}.contains(call.name);
           messages.add({
             'role': 'tool',
             'tool_call_id': call.id,
@@ -180,7 +243,7 @@ class SmartPath {
           });
         }
         // Working through an app takes a while, and silence sounds broken.
-        if (step == 1) onProgress?.call('One moment.');
+        if (step == 1) sayWait();
       }
       return (text: 'That took too many steps, so I stopped.', ok: false);
     } on AiProblem catch (problem) {
@@ -246,6 +309,65 @@ class SmartPath {
     };
   }
 
+  /// Opens an app, finds its search and types into it. Stops where it cannot go
+  /// on, and leaves the rest to the model.
+  Future<(Map<String, Object?>, String?)> _search(
+    String session,
+    AiCall call,
+    Set<String> names,
+  ) async {
+    Object? input;
+    try {
+      input = jsonDecode(call.arguments);
+    } on FormatException {
+      input = null;
+    }
+    if (!names.containsAll(_searchSteps) ||
+        input is! Map ||
+        input['app'] is! String ||
+        input['text'] is! String) {
+      return (
+        {'status': 'invalid', 'message': 'It needs an app and a text.'},
+        null,
+      );
+    }
+    final text = input['text'] as String;
+    Future<(Map<String, Object?>, String?)> step(
+      String name, [
+      Map<String, Object?> args = const {},
+    ]) => _run(session, (
+      id: call.id,
+      name: name,
+      arguments: jsonEncode(args),
+    ), names);
+
+    var last = await step('open_app', {'name': input['app']});
+    if (last.$1['status'] != 'done') return last;
+    last = await step('read_screen');
+
+    var control = searchControl(last.$1);
+    if (control != null && control['kind'] != 'field') {
+      last = await step('tap_element', {'element_id': control['element_id']});
+      control = searchControl(last.$1, onlyFields: true);
+    }
+    if (last.$2 != null || last.$1['status'] != 'done') return last;
+    if (control == null) {
+      const hint = 'No search was found on this screen. Look for another way.';
+      return ({...last.$1, 'hint': hint}, null);
+    }
+    last = await step('type_text', {
+      'element_id': control['element_id'],
+      'text': text,
+    });
+    // Results come over the network, after the words are in the field.
+    for (var tries = 0; tries < 2; tries++) {
+      if (last.$1['status'] != 'done' || showsResult(last.$1, text)) break;
+      await Future<void>.delayed(_loading);
+      last = await step('read_screen');
+    }
+    return last;
+  }
+
   static const _days = [
     'Monday',
     'Tuesday',
@@ -258,6 +380,52 @@ class SmartPath {
 
   static String _now(DateTime now) =>
       '${_days[now.weekday - 1]} ${now.toString().substring(0, 16)}';
+}
+
+/// The elements on the screen that a tool result holds.
+List<Map<String, Object?>> _elements(Map<String, Object?> result) {
+  final data = result['data'];
+  final screen = data is Map ? data['screen'] ?? data : null;
+  final elements = screen is Map ? screen['elements'] : null;
+  return [
+    if (elements is List)
+      for (final one in elements)
+        if (one is Map) one.cast(),
+  ];
+}
+
+/// The search field on the screen in [result], or else what opens it.
+Map<String, Object?>? searchControl(
+  Map<String, Object?> result, {
+  bool onlyFields = false,
+}) {
+  final controls = [
+    for (final one in _elements(result))
+      if (one['element_id'] != null) one,
+  ];
+  final fields = controls.where((one) => one['kind'] == 'field').toList();
+  final search = RegExp(r'\b(?:search|find)\b', caseSensitive: false);
+  // Such a button listens, clears the field or belongs to something else.
+  final other = RegExp(
+    r'\b(?:voice|mic|clear|image|camera)\b',
+    caseSensitive: false,
+  );
+  bool isSearch(Map<String, Object?> one) =>
+      search.hasMatch('${one['text']}') && !other.hasMatch('${one['text']}');
+  return fields.where(isSearch).firstOrNull ??
+      (onlyFields
+          // The engine checks again that it is a search field.
+          ? (fields.length == 1 ? fields.single : null)
+          : controls.where(isSearch).firstOrNull);
+}
+
+/// Whether the screen in [result] shows [text] outside the field it was
+/// typed into.
+bool showsResult(Map<String, Object?> result, String text) {
+  final first = _plain(text).split(' ').first;
+  return _elements(result).any(
+    (one) => one['kind'] != 'field' && _plain('${one['text']}').contains(first),
+  );
 }
 
 /// Whether [words] name one of [apps] as the place to do something, as in

@@ -127,6 +127,11 @@ In the app, allow **Notification access** and **Photos** (choose "Allow all"). I
 - [ ] "Share my latest photo", then "yes, share": Android's share screen opens with the newest photo. Close it. The same with "share my last screenshot".
 - [ ] Lock the phone: "read my notifications" asks you to unlock first.
 
+## Prices in an app
+
+- [ ] With "Use apps without asking each time" on, ask for the price of a stock that is under "Recently viewed" in Groww: JARVIS searches for it, opens its page and says its price, not a percentage or NIFTY 50.
+- [ ] Say only "check the price on Groww": JARVIS asks which stock. Answer with just the name.
+
 ## Stopping
 
 - [ ] Ask for something in an app that needs several steps, such as a stock price. Say "no" to the first question: JARVIS says "Okay, cancelled" and asks nothing more. The same with "stop" and "close".

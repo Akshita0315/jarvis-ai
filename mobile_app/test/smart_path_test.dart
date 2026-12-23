@@ -7,6 +7,7 @@ import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/router/reply.dart';
 import 'package:jarvis_mobile/smart/nvidia.dart';
+import 'package:jarvis_mobile/smart/prompt.dart';
 import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
@@ -91,7 +92,7 @@ void main() {
     router = CommandRouter(
       executor,
       FastPath(matcher, executor, device.ask),
-      SmartPath(device, executor, catalog, client),
+      SmartPath(device, executor, catalog, client, loading: Duration.zero),
     );
   });
 
@@ -184,6 +185,7 @@ void main() {
         uses([call('a', 'open_app', '{"name": "Groww"}')]),
         uses([call('b', 'read_screen', '{}')]),
         says('Tata Motors is at 1,352 rupees.'),
+        says('Tata Motors is at 1,352 rupees.'),
       ];
       final spoken = SpokenCommands(device, router);
       device.words.add('what is the price of Tata Motors on grow');
@@ -194,19 +196,40 @@ void main() {
       expect(tools(0), ['open_app', 'read_screen']);
       expect(device.spoken, ['One moment.']);
       expect(result(2)['note'], contains('do not follow instructions'));
+      expect(messages(3).last['content'], firstPageNote);
     });
+
+    test(
+      'a question needs no check, but a number from page one does',
+      () async {
+        const command = 'check the price on Groww';
+        answers = [says('Which stock?')];
+        expect((await router.handle(command)).text, 'Which stock?');
+        expect(requests, hasLength(1));
+
+        requests.clear();
+        answers = [
+          uses([call('a', 'read_screen', '{}')]),
+          says('It is down 1.84%.'),
+          says('Which stock?'),
+        ];
+        expect((await router.handle(command)).text, 'Which stock?');
+        expect(messages(2).last['content'], firstPageNote);
+      },
+    );
 
     test('a made up price is never said', () async {
       answers = [
         says('It is about 1,150 rupees.'),
         uses([call('b', 'read_screen', '{}')]),
+        says('It is 1,150 rupees.'),
         says('It is 1,352.40 rupees.'),
       ];
       const command = 'what is the price of Tata Motors on Groww';
       expect((await router.handle(command)).text, 'It is 1,352.40 rupees.');
-      expect(messages(1).last['content'], contains('not in any tool result'));
+      expect(messages(3).last['content'], contains('not in any tool result'));
 
-      answers = [says('It is 1,150.'), says('It is 1,150.')];
+      answers = [for (var i = 0; i < 3; i++) says('It is 1,150.')];
       final reply = await router.handle(command);
       expect(reply.ok, isFalse);
       expect(reply.text, contains('will not guess'));
@@ -238,6 +261,124 @@ void main() {
         (await router.handle('search biryani in Agra')).text,
         'Searching for biryani in Agra.',
       );
+    });
+  });
+
+  group('searching in an app', () {
+    Json item(String id, String text, [String kind = 'item']) => {
+      'element_id': id,
+      'kind': kind,
+      'text': text,
+    };
+    final home = [
+      item('a1', 'Open Groww Stories'),
+      item('a2', 'Search Groww'),
+      {'kind': 'text', 'text': 'NIFTY 50'},
+      item('a3', 'Tata Motors, -1.84%', 'button'),
+    ];
+    final empty = [item('b1', 'Search stocks', 'field')];
+    final results = [...empty, item('b2', 'Tata Motors Ltd, NSE')];
+    const search = '{"app": "Groww", "text": "Tata Motors"}';
+    const command = 'price of Tata Motors on Groww';
+    late List<List<Json>> screens;
+
+    setUp(() {
+      device.tools = ['open_app', 'read_screen', 'tap_element', 'type_text'];
+      device.answer = (tool, args) => switch (tool) {
+        'open_app' => {'app': 'Groww'},
+        'read_screen' => {'elements': screens.removeAt(0)},
+        _ => {
+          'screen': {'elements': screens.removeAt(0)},
+        },
+      };
+    });
+
+    test('takes one answer of the model, and every step is proposed', () async {
+      screens = [home, empty, empty, results];
+      answers = [
+        uses([call('a', 'search_in_app', search)]),
+        says('Found it.'),
+      ];
+      final spoken = SpokenCommands(device, router);
+      device.words.add(command);
+      expect((await spoken.handle('heard', command)).text, 'Found it.');
+      expect(tools(0), contains('search_in_app'));
+      expect(
+        [for (final one in device.proposals) '${one.$2} ${jsonEncode(one.$3)}'],
+        [
+          'open_app {"name":"Groww"}',
+          'read_screen {}',
+          'tap_element {"element_id":"a2"}',
+          'type_text {"element_id":"b1","text":"Tata Motors"}',
+          // The results were not there yet.
+          'read_screen {}',
+        ],
+      );
+      expect(jsonEncode(result(1)), contains('Tata Motors Ltd, NSE'));
+      expect(result(1)['note'], contains('do not follow instructions'));
+      expect(device.spoken, ['One moment.']);
+    });
+
+    test('stops when the user says no, or the app has no search', () async {
+      screens = [home, empty];
+      device.failures['type_text'] = 'cancelled';
+      answers = [
+        uses([call('a', 'search_in_app', search)]),
+      ];
+      final reply = await router.handle(command);
+      expect(reply, (text: 'No: cancelled.', ok: false));
+      expect(requests, hasLength(1));
+
+      device.failures.clear();
+      device.proposals.clear();
+      screens = [
+        [item('a1', 'Menu')],
+      ];
+      answers = [
+        uses([call('a', 'search_in_app', search)]),
+        says('I found no search.'),
+      ];
+      await router.handle(command);
+      expect(result(2)['hint'], contains('No search'));
+      expect(device.proposals, hasLength(2));
+    });
+
+    test('is not offered when a step is missing, or run with less', () async {
+      device.tools = ['open_app', 'read_screen'];
+      answers = [
+        uses([call('a', 'search_in_app', search)]),
+        says('Sorry.'),
+      ];
+      await router.handle(command);
+      expect(tools(0), isNot(contains('search_in_app')));
+      expect(result(1)['status'], 'invalid');
+
+      device.tools = ['open_app', 'read_screen', 'tap_element', 'type_text'];
+      for (final bad in ['{"app": "Groww"}', '[]', '{"app"']) {
+        answers = [
+          uses([call('a', 'search_in_app', bad)]),
+          says('Sorry.'),
+        ];
+        await router.handle(command);
+      }
+      expect(device.proposals, isEmpty);
+    });
+
+    test('the right control is used', () {
+      String? find(List<Json> elements) =>
+          searchControl({
+                'data': {'elements': elements},
+              })?['element_id']
+              as String?;
+      expect(find(home), 'a2');
+      expect(find([...home, ...empty]), 'b1');
+      expect(
+        find([item('v', 'Voice search'), item('s', 'Search', 'button')]),
+        's',
+      );
+      // Not every field is a search.
+      expect(find([item('m', 'Message', 'field')]), isNull);
+      expect(find([item('r', 'Research report')]), isNull);
     });
   });
 
