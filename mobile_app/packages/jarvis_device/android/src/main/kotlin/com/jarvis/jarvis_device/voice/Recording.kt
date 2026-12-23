@@ -17,6 +17,10 @@ internal class Recording(
     @Volatile private var isOpen = true
     private val sound = ShortArray(SentenceEnd.LONGEST * WakeWord.FRAME)
     private var size = 0
+    private val end = SentenceEnd()
+
+    /** Keeps the beep that comes now out of [soFar], and from passing for speech. */
+    fun ignoreBeep() = end.ignoreBeep()
 
     /** Everything recorded so far. */
     fun soFar(): ShortArray = synchronized(sound) { sound.copyOf(size) }
@@ -46,10 +50,9 @@ internal class Recording(
     }
 
     private fun record(recorder: AudioRecord): SentenceEnd.State {
-        val end = SentenceEnd()
         val frame = ShortArray(WakeWord.FRAME)
         while (isOpen && recorder.read(frame, 0, frame.size) == frame.size) {
-            synchronized(sound) {
+            if (!end.isBeeping) synchronized(sound) {
                 if (size + frame.size > sound.size) return SentenceEnd.State.ENDED
                 frame.copyInto(sound, size)
                 size += frame.size

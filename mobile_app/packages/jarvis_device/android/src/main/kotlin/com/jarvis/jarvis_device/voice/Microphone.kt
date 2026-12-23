@@ -205,7 +205,10 @@ internal class Microphone(
                 onEnd = { sound ->
                     // The end of the sound tells the recognizer to finish.
                     runCatching { to.close() }
-                    if (sound == null) main.post { finish(Heard.Nothing) }
+                    if (sound == null) {
+                        logEnd("nobody spoke")
+                        main.post { finish(Heard.Nothing) }
+                    }
                 },
             ).also { it.start() }
         }
@@ -237,6 +240,12 @@ internal class Microphone(
             focus.giveBack()
         }
 
+        /** Why listening ended. Never the words or the sound. */
+        private fun logEnd(why: String) {
+            val seconds = recording?.let { it.soFar().size.toFloat() / WakeWord.SAMPLE_RATE }
+            Log.i("Jarvis", "Listened: $why, own recording: $seconds s")
+        }
+
         private fun finish(heard: Heard) {
             if (!isOpen) return
             close()
@@ -248,11 +257,15 @@ internal class Microphone(
                 ?.firstOrNull()?.trim().orEmpty()
             val check = this.check
             val sound = recording?.soFar()
-            if (words.isEmpty()) return finish(Heard.Nothing)
+            if (words.isEmpty()) {
+                logEnd("no words")
+                return finish(Heard.Nothing)
+            }
             if (check == null || sound == null) return finish(Heard.Words(words))
             recording?.close()
             Thread {
                 val speaker = runCatching { check.check(sound) }
+                logEnd("voice ${speaker.getOrNull()}, score ${check.lastScore}")
                 main.post {
                     finish(
                         speaker.fold({ Heard.Words(words, it) }, { Heard.Problem(CANNOT_CHECK) }),
@@ -263,6 +276,7 @@ internal class Microphone(
 
         override fun onError(error: Int) {
             if (!isOpen) return
+            logEnd("recognizer error $error")
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
                     finish(Heard.Nothing)
@@ -295,6 +309,7 @@ internal class Microphone(
             // The recognizer has its own copy. Ours would keep the pipe open without a reader.
             runCatching { fromUs?.close() }
             if (!beep) return
+            recording?.ignoreBeep()
             val tone = try {
                 ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
             } catch (_: RuntimeException) {

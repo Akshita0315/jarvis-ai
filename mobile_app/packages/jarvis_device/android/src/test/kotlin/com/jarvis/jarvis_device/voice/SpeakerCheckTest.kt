@@ -5,6 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -90,5 +91,21 @@ class SpeakerCheckTest {
         assertEquals(SentenceEnd.State.NOTHING, states(40 to 62).last())
         assertEquals("a fan", SentenceEnd.State.NOTHING, states(400 to 62).last())
         assertTrue(SentenceEnd.State.ENDED in states(40 to 5, 3_000 to 175))
+    }
+
+    @Test fun `the beep does not pass for a sentence`() {
+        val end = SentenceEnd()
+        fun hear(level: Int, frames: Int) =
+            List(frames) { end.next(ShortArray(WakeWord.FRAME) { level.toShort() }) }.last()
+        hear(40, 4)
+        end.ignoreBeep()
+        assertTrue(end.isBeeping)
+        hear(40, 1)
+        hear(3_000, 2)
+        // Two seconds to think, and it still waits for the first word.
+        assertEquals(SentenceEnd.State.WAITING, hear(40, 25))
+        assertFalse(end.isBeeping)
+        assertEquals(SentenceEnd.State.SPEAKING, hear(3_000, 15))
+        assertEquals(SentenceEnd.State.ENDED, hear(40, 12))
     }
 }

@@ -13,9 +13,22 @@ internal class SentenceEnd {
     private var loud = 0
     private var silent = 0
     private var state = State.WAITING
+    @Volatile private var beep = 0
+
+    /** Whether the next sound may hold our own beep. */
+    val isBeeping get() = beep > 0
+
+    /** We are about to beep. That is not the user, and says nothing about them. */
+    fun ignoreBeep() {
+        beep = BEEP
+    }
 
     /** Takes the next 80 ms of sound. */
     fun next(frame: ShortArray): State {
+        if (isBeeping) {
+            beep--
+            return state
+        }
         val level = sqrt(frame.sumOf { it.toDouble() * it } / frame.size)
         quietest = min(quietest, max(level, 1.0))
         val isLoud = level > max(LOWEST, quietest * LOUDER)
@@ -43,5 +56,8 @@ internal class SentenceEnd {
         private const val PATIENCE = 62
         private const val PAUSE = 12
         const val LONGEST = 175
+
+        /** 0.4 seconds: the beep takes 0.1, and a while to come out and be recorded. */
+        const val BEEP = 5
     }
 }

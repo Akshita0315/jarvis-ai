@@ -70,11 +70,17 @@ private fun FloatArray.normalized(): FloatArray {
  * of the user can fool it, so it never replaces asking before something risky.
  */
 internal class SpeakerCheck(private val user: Voiceprint, private val model: (FloatArray) -> FloatArray) {
+    /** How alike the last voice was. For the log, to see why someone was not heard. */
+    @Volatile var lastScore = 0f
+        private set
+
     fun check(sound: ShortArray): Speaker {
+        lastScore = 0f
         val speech = VoiceFeatures.speechOnly(sound)
         val seconds = speech.size.toFloat() / WakeWord.SAMPLE_RATE
         if (seconds < SHORTEST_COMMAND) return Speaker.OTHER
-        return judge(model(speech) dot user.vector, seconds)
+        lastScore = model(speech) dot user.vector
+        return judge(lastScore, seconds)
     }
 
     fun judge(score: Float, seconds: Float): Speaker = when {
