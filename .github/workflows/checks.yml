@@ -36,11 +36,16 @@ jobs:
           pymongo==4.19.0 pyttsx3==2.99 SpeechRecognition==3.17.0
           sounddevice==0.5.6 numpy==2.5.4 openwakeword==0.6.0
           onnxruntime==1.32.0 segno==1.6.6
+      - name: Get the wake word model
+        run: python -c "from openwakeword.utils import download_models; download_models(['hey_jarvis'])"
       - name: Red team
         run: python -m unittest -v tests.test_redteam
+      # The rest also runs after a failure, so that one run shows everything.
       - name: All tests
+        if: ${{ !cancelled() }}
         run: python -m unittest discover -s tests
       - name: Command replay
+        if: ${{ !cancelled() }}
         run: python -m evals.replay text
 
   phone:
@@ -62,13 +67,20 @@ jobs:
           git clone --quiet --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
+      - name: Get what the plugin needs for its own tools
+        working-directory: mobile_app/packages/jarvis_device
+        run: flutter pub get
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub
+        if: ${{ !cancelled() }}
       - name: Write the Gradle files that are not in git
+        if: ${{ !cancelled() }}
         run: flutter build apk --config-only
       - name: Red team
+        if: ${{ !cancelled() }}
         working-directory: mobile_app/android
         run: bash gradlew :jarvis_device:testDebugUnitTest --tests '*RedTeamTest*'
       - name: All native tests
+        if: ${{ !cancelled() }}
         working-directory: mobile_app/android
         run: bash gradlew :jarvis_device:testDebugUnitTest
