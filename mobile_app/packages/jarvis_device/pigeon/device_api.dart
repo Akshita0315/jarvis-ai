@@ -43,6 +43,7 @@ class SmartRequest {
     required this.locked,
     required this.followUp,
     required this.surelyUser,
+    this.learned,
     this.problem,
   });
 
@@ -59,7 +60,50 @@ class SmartRequest {
   /// The laptop has checked the voice. Otherwise a [followUp] may be other
   /// people talking.
   bool surelyUser;
+
+  /// What JARVIS learned that may help with this command: similar commands,
+  /// corrections and preferences. Never text from a screen or a message.
+  String? learned;
   String? problem;
+}
+
+/// What worked out a command: a set phrase, learned steps or the language model.
+enum CommandSource { phrase, learned, model }
+
+/// Whether learned steps were repeated. [needsAnswer] means that they were, and
+/// that the answer is on the screen in the data. [over] means that the command
+/// has ended, for example because the user said no.
+enum ReplayStatus { none, done, needsAnswer, over }
+
+class ReplayResult {
+  ReplayResult({
+    required this.status,
+    this.tool,
+    this.message,
+    required this.dataJson,
+  });
+
+  ReplayStatus status;
+
+  /// The last step, whose result is [dataJson].
+  String? tool;
+  String? message;
+  String dataJson;
+}
+
+/// A learned macro, phrase or preference, for the user to look at.
+class LearnedThing {
+  LearnedThing({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.detail,
+  });
+
+  String id;
+  String kind;
+  String title;
+  String detail;
 }
 
 /// [text] is spoken; empty if the command was not meant for JARVIS. After
@@ -96,6 +140,38 @@ abstract class JarvisDeviceApi {
   /// The answer cannot confirm anything.
   @asyncCallback
   String? ask(String session, String question);
+
+  /// What the user wants instead of the last command, if this one corrects it.
+  /// Empty when they did not say, and null when it corrects nothing.
+  String? correctionIn(String session);
+
+  /// Repeats steps that were learned for a command, if there are any. Every
+  /// step goes through the policy engine and asks the user like any other.
+  @asyncCallback
+  ReplayResult replay(String session);
+
+  /// Call once a command is done, with the [reply] the user will get, so that
+  /// JARVIS can learn from it. Now and then it then reads out the reply and
+  /// asks about a preference. In that case, returns what to say instead.
+  @asyncCallback
+  String? finishCommand(
+    String session,
+    bool ok,
+    CommandSource source,
+    int modelCalls,
+    String reply,
+  );
+
+  List<LearnedThing> learnedThings();
+
+  /// How the last seven days went.
+  String learningSummary();
+  void forgetLearned(String id);
+
+  /// Forgets everything that was learned.
+  void resetLearning();
+  bool isLearning();
+  void setLearning(bool on);
 
   /// The user's own key for the language model, which is stored encrypted.
   String? readAiKey();

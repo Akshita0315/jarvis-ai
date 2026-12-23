@@ -3,6 +3,8 @@ package com.jarvis.jarvis_device
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import com.jarvis.jarvis_device.learning.How
+import com.jarvis.jarvis_device.learning.Replayed
 import com.jarvis.jarvis_device.policy.Origin
 import com.jarvis.jarvis_device.policy.Status
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -42,7 +44,8 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
         val request = safety.engine.forModel(session)
         return SmartRequest(
             request.words, request.tools.toList(), request.apps, request.isLocked,
-            request.isFollowUp, request.isSurelyUser, request.problem,
+            request.isFollowUp, request.isSurelyUser, request.learned,
+            request.problem,
         )
     }
 
@@ -57,6 +60,57 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
         }
         val voice = safety.voice ?: return callback(Result.success(null))
         voice.askMore(session, question) { callback(Result.success(it)) }
+    }
+
+    override fun correctionIn(session: String) =
+        safety.engine.session(session)?.let(safety.learning::correctionIn)
+
+    override fun replay(session: String, callback: (Result<ReplayResult>) -> Unit) {
+        fun settle(status: ReplayStatus, tool: String? = null, message: String? = null, data: String = "{}") =
+            callback(Result.success(ReplayResult(status, tool, message, data)))
+
+        val command = safety.engine.session(session) ?: return settle(ReplayStatus.NONE)
+        safety.replay.run(command) { result ->
+            when (result) {
+                Replayed.No -> settle(ReplayStatus.NONE)
+                is Replayed.Over -> settle(ReplayStatus.OVER, message = result.message)
+                is Replayed.Yes -> settle(
+                    if (result.needsAnswer) ReplayStatus.NEEDS_ANSWER else ReplayStatus.DONE,
+                    result.tool, data = JSONObject(result.data).toString(),
+                )
+            }
+        }
+    }
+
+    override fun finishCommand(
+        session: String, ok: Boolean, source: CommandSource, modelCalls: Long, reply: String,
+        callback: (Result<String?>) -> Unit,
+    ) {
+        val how = when (source) {
+            CommandSource.PHRASE -> How.PHRASE
+            CommandSource.LEARNED -> How.LEARNED
+            CommandSource.MODEL -> How.MODEL
+        }
+        val question = safety.learning.finished(session, ok, how, modelCalls.toInt(), reply)
+            ?: return callback(Result.success(null))
+        // The answer comes from the microphone and not from Flutter, so only the user can agree.
+        var couldAsk = false
+        ask(session, "$reply ${question.text}") { words ->
+            val answer = if (couldAsk) safety.learning.answered(question, words.getOrNull()) ?: "Okay." else null
+            callback(Result.success(answer))
+        }
+        couldAsk = true
+    }
+
+    override fun learnedThings() =
+        safety.learning.items().map { LearnedThing(it.id, it.kind, it.title, it.detail) }
+
+    override fun learningSummary() = safety.learning.summary()
+    override fun forgetLearned(id: String) = safety.learning.forget(id)
+    override fun resetLearning() = safety.learning.reset()
+    override fun isLearning() = safety.learning.isOn
+    override fun setLearning(on: Boolean) {
+        safety.learning.isOn = on
     }
 
     override fun readAiKey() = safety.aiKey.value

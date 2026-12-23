@@ -11,29 +11,34 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Keeps one text encrypted, with a key that cannot leave this phone. */
+/** Keeps one text encrypted. */
 internal class SecretStore(context: Context, private val name: String) {
     private val saved = context.getSharedPreferences("jarvis_secrets", Context.MODE_PRIVATE)
 
     var value: String?
-        get() = try {
-            saved.getString(name, null)?.split(".")?.let { (iv, text) ->
-                val cipher = Cipher.getInstance(CIPHER)
-                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, decode(iv)))
-                String(cipher.doFinal(decode(text)), Charsets.UTF_8)
-            }
-        } catch (_: GeneralSecurityException) {
-            // Its key is gone, so nobody can read it any more.
-            null
-        }
+        get() = saved.getString(name, null)?.let(Vault::open)
         set(new) {
-            val text = new?.let {
-                val cipher = Cipher.getInstance(CIPHER)
-                cipher.init(Cipher.ENCRYPT_MODE, key())
-                encode(cipher.iv) + "." + encode(cipher.doFinal(it.toByteArray(Charsets.UTF_8)))
-            }
-            saved.edit().putString(name, text).commit()
+            saved.edit().putString(name, new?.let(Vault::seal)).commit()
         }
+}
+
+/** Encrypts texts with a key that cannot leave this phone. */
+internal object Vault {
+    fun seal(text: String): String {
+        val cipher = Cipher.getInstance(CIPHER)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return encode(cipher.iv) + "." + encode(cipher.doFinal(text.toByteArray(Charsets.UTF_8)))
+    }
+
+    /** Null when its key is gone, so that nobody can read it any more. */
+    fun open(sealed: String): String? = try {
+        val (iv, text) = sealed.split(".")
+        val cipher = Cipher.getInstance(CIPHER)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, decode(iv)))
+        String(cipher.doFinal(decode(text)), Charsets.UTF_8)
+    } catch (_: GeneralSecurityException) {
+        null
+    }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
@@ -49,9 +54,7 @@ internal class SecretStore(context: Context, private val name: String) {
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun decode(text: String) = Base64.decode(text, Base64.NO_WRAP)
 
-    private companion object {
-        const val STORE = "AndroidKeyStore"
-        const val KEY = "jarvis_secrets"
-        const val CIPHER = "AES/GCM/NoPadding"
-    }
+    private const val STORE = "AndroidKeyStore"
+    private const val KEY = "jarvis_secrets"
+    private const val CIPHER = "AES/GCM/NoPadding"
 }

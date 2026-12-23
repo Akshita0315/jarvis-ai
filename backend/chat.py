@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
+from backend.learning import corrections_like
 from backend.store import (
     DEFAULT_USER_ID,
     get_conversation_history,
@@ -221,7 +222,7 @@ def delete_memory(memory_id: str):
 # JARVIS PERSONALITY AND SYSTEM INSTRUCTIONS
 # --------------------------------------------------
 
-def build_system_instruction(memory_context: str):
+def build_system_instruction(memory_context: str, corrections: str = ""):
 
     return f"""
 You are JARVIS, an advanced personal AI assistant.
@@ -278,6 +279,9 @@ CAPABILITIES:
 
 SAVED USER MEMORIES:
 {memory_context if memory_context else "No saved memories yet."}
+
+EARLIER CORRECTIONS BY THE USER:
+{corrections if corrections else "None for this message."}
 """
 
 
@@ -340,6 +344,8 @@ def chat_with_jarvis(request: ChatRequest):
 
         memory_context = get_memory_context()
 
+        corrections = corrections_like(message)
+
         conversation_history.append({
             "role": "user",
             "content": message,
@@ -360,7 +366,8 @@ def chat_with_jarvis(request: ChatRequest):
     # --------------------------------------------------
 
     system_instruction = build_system_instruction(
-        memory_context
+        memory_context,
+        corrections,
     )
 
     nvidia_messages = [

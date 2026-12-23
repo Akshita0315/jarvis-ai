@@ -38,6 +38,7 @@ Future<CommandRouter> _router(
   final catalog = await ToolCatalog.load();
   final matcher = await CommandMatcher.load(catalog);
   return CommandRouter(
+    device,
     executor,
     FastPath(matcher, executor, device.ask),
     SmartPath(device, executor, catalog, client),

@@ -217,6 +217,13 @@ class ToolsTest {
         assertEquals(setOf("SafetyActivity.kt"), usedIn("engine.resume("))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("dryRun = false"))
         assertEquals(setOf("SafetyActivity.kt"), usedIn("allowedApps +="))
+        // What was learned can only be proposed to the engine.
+        assertEquals(setOf("Safety.kt", "Replay.kt"), usedIn("Replay("))
+        val learning = sources.filter { it.parentFile.name == "learning" }
+        assertTrue(learning.size > 3)
+        for (use in listOf("allowedApps", "SafetyStore", "dryRun", "PolicyEngine", "ActionRunner", "import android")) {
+            assertEquals(use, emptyList<String>(), learning.filter { use in it.readText() }.map { it.name })
+        }
         val bridge = File("../pigeon/device_api.dart").readText().substringAfter("@HostApi")
         for (word in listOf("confirm", "resume", "practise", "allow")) {
             assertTrue(word, word !in bridge.lines().filter { "(" in it }.joinToString())

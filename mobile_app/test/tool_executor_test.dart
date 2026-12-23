@@ -30,6 +30,7 @@ void main() {
     device = FakeDevice();
     final executor = ToolExecutor(device);
     router = CommandRouter(
+      device,
       executor,
       FastPath(matcher, executor, device.ask),
       SmartPath(device, executor, catalog, NvidiaClient()),

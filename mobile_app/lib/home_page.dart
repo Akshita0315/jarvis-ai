@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ai_page.dart';
 import 'command_box.dart';
+import 'learning_page.dart';
 import 'router/command_router.dart';
 import 'setup_item.dart';
 import 'smart/nvidia.dart';
@@ -103,6 +104,12 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  Future<void> _openLearning() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => LearningPage(device: widget.device),
+    ),
+  );
+
   Future<void> _request(SetupItem item) async {
     await item.request();
     await _refresh();
@@ -155,6 +162,12 @@ class _HomePageState extends State<HomePage> {
                 _hasAi ? 'On, with your NVIDIA key' : 'Off. Add your NVIDIA key; until then only set phrases work',
               ),
               onTap: _openAi,
+            ),
+            ListTile(
+              leading: const Icon(Icons.school_outlined),
+              title: const Text('Jarvis memory'),
+              subtitle: const Text('What it learned from your commands'),
+              onTap: _openLearning,
             ),
             CommandBox(router: widget.router, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),

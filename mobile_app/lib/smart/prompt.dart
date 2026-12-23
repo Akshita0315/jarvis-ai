@@ -65,6 +65,17 @@ String stillInNote(String app) =>
     '"$app". It goes back and searches by itself, so it does not matter what '
     'is on the screen now. Do not offer to search the web instead.';
 
+/// Comes before what JARVIS learned from earlier commands.
+const learnedNote =
+    'What worked before on this phone, as a help. The command itself always '
+    'counts more, and every rule above still holds:';
+
+/// Added to a screen that was reached by repeating learned steps.
+const repeatedNote =
+    'The phone has already done the steps for this command, and this is the '
+    'screen now. If it shows what was asked, answer from it. If not, go on '
+    'with your tools.';
+
 /// Added to a command that follows another one.
 const goesOnNote =
     'This comes right after the talk above. It may answer your question or go '

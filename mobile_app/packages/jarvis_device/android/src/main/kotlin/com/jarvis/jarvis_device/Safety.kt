@@ -9,18 +9,24 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.database.SQLException
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.jarvis.jarvis_device.link.LaptopConversation
+import com.jarvis.jarvis_device.learning.Learning
+import com.jarvis.jarvis_device.learning.PlanCheck
+import com.jarvis.jarvis_device.learning.Replay
 import com.jarvis.jarvis_device.link.LaptopLink
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
 import com.jarvis.jarvis_device.policy.ChatControl
 import com.jarvis.jarvis_device.policy.Confirmation
 import com.jarvis.jarvis_device.policy.Confirmer
+import com.jarvis.jarvis_device.policy.LogEntry
 import com.jarvis.jarvis_device.policy.Memories
 import com.jarvis.jarvis_device.policy.NotificationControl
+import com.jarvis.jarvis_device.policy.Outcome
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import com.jarvis.jarvis_device.policy.Resolver
 import com.jarvis.jarvis_device.policy.SafetyStore
@@ -51,13 +57,20 @@ internal class Safety private constructor(private val context: Context) {
     private val savedMemories = SecretStore(context, "memories")
     val memories = Memories({ savedMemories.value }, { savedMemories.value = it })
 
+    /** It can only propose what it learned: see [Replay]. */
+    private val learningFile = LearningFile(context)
+    val learning = Learning(
+        learningFile::load, learningFile::save, System::currentTimeMillis, SystemClock::elapsedRealtime,
+        apps::allowed, launcher::versionOf, PlanCheck(apps)::problem, ::logSummary,
+    )
+
     private val screen = AndroidScreen(context)
     private val notifications = NotificationControl(apps, AndroidNotifications(context))
 
     val engine = PolicyEngine(
         store, log,
         apps = apps,
-        resolver = Resolver(apps, phone, phone, notifications::newestFrom, isLocked),
+        resolver = Resolver(apps, phone, phone, notifications::newestFrom, isLocked, learning::contactFor),
         confirmer = WhereAsked(ScreenConfirmer(context)),
         runner = ActionRunner(
             apps,
@@ -72,7 +85,9 @@ internal class Safety private constructor(private val context: Context) {
         clock = System::currentTimeMillis,
         isMediaPlaying = { isPlayingAloud(context) },
         onStoppedChanged = ::stoppedChanged,
+        learning = learning,
     )
+    val replay = Replay(learning, engine::submit, ::later)
 
     /** Set while the microphone is on. */
     var voice: VoiceLoop? = null
@@ -91,6 +106,16 @@ internal class Safety private constructor(private val context: Context) {
         override fun dismiss() {
             screen.dismiss()
             laptop?.questionClosed()
+        }
+    }
+
+    /** Once a week. It holds numbers and names of apps, but none of the user's words. */
+    private fun logSummary(text: String) {
+        try {
+            val now = System.currentTimeMillis()
+            log.add(LogEntry(now, "weekly_summary", text, null, null, false, Outcome.DONE))
+        } catch (_: SQLException) {
+            // The next one comes in a week.
         }
     }
 

@@ -1,5 +1,6 @@
 package com.jarvis.jarvis_device.policy
 
+import com.jarvis.jarvis_device.learning.Learning
 import java.util.UUID
 
 internal enum class Status { DONE, DRY_RUN, REFUSED, FAILED }
@@ -20,6 +21,8 @@ internal class ModelRequest(
     val isLocked: Boolean = true,
     val isFollowUp: Boolean = false,
     val isSurelyUser: Boolean = false,
+    /** What was learned from earlier commands. See [Learning.notesFor]. */
+    val learned: String? = null,
     val problem: String? = null,
 )
 
@@ -57,6 +60,8 @@ internal class PolicyEngine(
     /** Whether the phone's speaker is playing something that could give commands. */
     private val isMediaPlaying: () -> Boolean = { false },
     private val onStoppedChanged: () -> Unit = {},
+    /** Watches what is done. It is told, and never asked, so it cannot allow anything. */
+    private val learning: Learning = Learning(),
 ) {
     private val limit = ConfirmedActionLimit(store, clock)
     private val sessions = mutableMapOf<String, CommandSession>()
@@ -83,6 +88,7 @@ internal class PolicyEngine(
             UUID.randomUUID().toString(), origin, words, uptime(), mediaWasPlaying, isFollowUp,
         )
         sessions[session.id] = session
+        learn { began(session) }
         return session.id
     }
 
@@ -98,7 +104,7 @@ internal class PolicyEngine(
      * here, so that a code or password in them never leaves the phone.
      */
     fun forModel(sessionId: String): ModelRequest {
-        val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) }
+        val session = session(sessionId)
         val problem = when {
             session == null -> STOPPED.takeIf { store.stopped } ?: "That command has ended."
             Sensitive.isIn(session.words) -> SENSITIVE
@@ -109,6 +115,8 @@ internal class PolicyEngine(
         return ModelRequest(
             session!!.words, session.tools, apps.allowed(), isLocked(), session.isFollowUp,
             isSurelyUser = session.origin == Origin.LAPTOP,
+            // Someone else may be holding a locked phone.
+            learned = if (isLocked()) null else learn { notesFor(session) },
         )
     }
 
@@ -118,16 +126,34 @@ internal class PolicyEngine(
      */
     fun heardMore(sessionId: String, words: String): Boolean {
         if (STOP.matches(words) || STOP.matches("jarvis $words")) stop()
-        val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) } ?: return false
+        val session = session(sessionId) ?: return false
         session.used(uptime())
         session.heardMore(words)
         return true
     }
 
+    /** Whatever goes wrong in learning must not stop a command, or run it twice. */
+    private fun <T> learn(what: Learning.() -> T): T? = try {
+        learning.what()
+    } catch (_: Exception) {
+        null
+    }
+
+    /** The command with this id, while it is running. */
+    fun session(id: String) = sessions[id]?.takeIf { it.isAlive(uptime()) }
+
     /** Checks a proposed tool call and runs it if every rule allows it. */
-    fun submit(sessionId: String, tool: String, argumentsJson: String, reply: (Reply) -> Unit) {
-        val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) }
+    fun submit(sessionId: String, tool: String, argumentsJson: String, answer: (Reply) -> Unit) {
+        val session = session(sessionId)
         var action: Action? = null
+        val startedAt = uptime()
+        var wasAsked = false
+        val reply = { result: Reply ->
+            session?.let {
+                learn { step(it, action, tool, argumentsJson, result, uptime() - startedAt, wasAsked) }
+            }
+            answer(result)
+        }
         try {
             if (store.stopped) throw ToolError("stopped", STOPPED)
             if (session == null) {
@@ -139,6 +165,7 @@ internal class PolicyEngine(
             if (!session.allows(action)) throw ToolError("media_playing", MEDIA_PLAYING)
             if (action.needsUnlock && isLocked()) throw ToolError("locked", UNLOCK)
             action = resolver.resolve(action, session)
+            wasAsked = tierOf(action, session) == Tier.CONFIRM
             consider(action, session, reply)
         } catch (error: Exception) {
             refuse(action, tool, session, error, reply)

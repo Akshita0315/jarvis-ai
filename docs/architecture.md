@@ -41,6 +41,7 @@ flowchart TB
 | Phone API | `backend/phone/` | **No longer used by the app.** The earlier server on the PC between phone and Claude |
 | Smart path (d) | `mobile_app/lib/smart/` | Optional. Sends the words to NVIDIA's API, puts each proposed tool call to the engine, returns the results |
 | WhatsApp (f) | `policy/ChatActions.kt`, `policy/ChatControl.kt` | Sends and reads in one chat through WhatsApp's own screen |
+| Learning | `packages/jarvis_device/.../learning/`, `backend/learning.py` | Repeats what worked, learns from corrections. See [learning.md](learning.md) |
 
 ### Decisions
 
@@ -56,6 +57,7 @@ flowchart TB
 - **Names, not numbers.** The language model gets contact names and an id that works only during that command. The phone turns the id into a number, and a number that the user did not say is refused.
 - **WhatsApp through its screen.** WhatsApp lets no app send or read. JARVIS opens the chat by phone number and finds the title, text box, Send button and messages by WhatsApp's internal names. A WhatsApp update can rename them; then JARVIS leaves Send to the user instead of guessing. New messages are read from notifications first, because opening a chat marks it as read.
 - **Questions for missing parts.** "Send a message to mom" is answered with "What should I say to mom?". The answer only completes the proposal; the usual confirmation still follows.
+- **Learning stays on each device.** The phone keeps its own file instead of using the laptop's MongoDB, because it must work without the PC. Macros are matched against the words before the model is asked, after the set phrases.
 - **Weather** comes from Open-Meteo, which gets the name of the place, and only after the engine allowed the call.
 - **The PC's `/chat` route** also uses NVIDIA, but has nothing to do with the phone.
 - **Dart keeps running in the background** through a Flutter engine owned by the microphone service (`voiceMain` in `lib/main.dart`), so routing logic is not written twice. Hearing, speaking and confirming are native, because Dart is not trusted with them.
@@ -78,6 +80,8 @@ flowchart TB
 ## Data flow
 
 **Fast path:** transcript, grammar match, tool name and arguments, policy engine, phone, spoken result.
+
+**Learned path:** no phrase matched, but a macro does. The native side proposes its steps to the policy engine one by one. The model is only asked to word an answer from the last screen.
 
 **Smart path (d):**
 1. The phone sends the transcript and the names of the tools this command may use. The engine provides both, and holds back words that contain a code or password.

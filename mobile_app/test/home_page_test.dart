@@ -58,6 +58,7 @@ void main() {
           device: device,
           executor: executor,
           router: CommandRouter(
+            device,
             executor,
             FastPath(matcher, executor, device.ask),
             SmartPath(device, executor, catalog, client),

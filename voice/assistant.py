@@ -17,9 +17,10 @@ from openwakeword.model import Model
 
 # Import local computer-control functions
 try:
-    from . import phone_link, speaking, system_control
+    from . import learning, phone_link, speaking, system_control
     from .speaker_check import Verdict, VoiceCheckError, load_check
 except ImportError:
+    import learning
     import phone_link
     import speaking
     import system_control
@@ -1145,17 +1146,27 @@ def process_command(command):
             place = "phone"
 
     TALKING_TO_PHONE = place == "phone"
+    started = time.monotonic()
 
     if place == "phone":
 
         run_on_phone(command, follow_up=was_talking)
 
+        learning.record("phone", command, UNANSWERED is None, started)
+
         return True
 
     # Check local computer-control commands first.
-    local_response = handle_local_command(command)
+    # While a file question is open, only the user's exact words answer it.
+    meant = system_control.PENDING_ACTION is None and learning.meant(command)
+
+    local_response = handle_local_command(meant or command)
 
     if local_response:
+
+        learning.record(
+            "laptop", command, learning.worked(local_response), started
+        )
 
         # A question that needs a yes is heard to its end.
         speak(
@@ -1169,6 +1180,8 @@ def process_command(command):
     UNANSWERED = ("laptop", command, False)
 
     response, is_answered = wait_for(lambda: ask_jarvis(command))
+
+    learning.record("chat", command, is_answered, started)
 
     if is_answered:
         UNANSWERED = None

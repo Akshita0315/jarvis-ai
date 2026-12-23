@@ -48,6 +48,12 @@ internal class Launcher(private val context: Context) {
             .distinct()
     }
 
+    fun versionOf(packageName: String): String? = try {
+        context.packageManager.getPackageInfo(packageName, 0).versionName
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
     /** Apps that can open a UPI payment link. */
     fun paymentApps(): Set<String> = context.packageManager
         .queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")), 0)

@@ -210,6 +210,41 @@ enum class PolicyStatus(val raw: Int) {
   }
 }
 
+/** What worked out a command: a set phrase, learned steps or the language model. */
+enum class CommandSource(val raw: Int) {
+  PHRASE(0),
+  LEARNED(1),
+  MODEL(2);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): CommandSource? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+/**
+ * Whether learned steps were repeated. [needsAnswer] means that they were, and
+ * that the answer is on the screen in the data. [over] means that the command
+ * has ended, for example because the user said no.
+ */
+enum class ReplayStatus(val raw: Int) {
+  NONE(0),
+  DONE(1),
+  NEEDS_ANSWER(2),
+  OVER(3);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): ReplayStatus? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /** Access that the user turns on in Android's settings, not in a prompt. */
 enum class SpecialAccess(val raw: Int) {
   BRIGHTNESS(0),
@@ -294,6 +329,11 @@ data class SmartRequest (
    * people talking.
    */
   val surelyUser: Boolean,
+  /**
+   * What JARVIS learned that may help with this command: similar commands,
+   * corrections and preferences. Never text from a screen or a message.
+   */
+  val learned: String? = null,
   val problem: String? = null
 )
  {
@@ -305,8 +345,9 @@ data class SmartRequest (
       val locked = pigeonVar_list[3] as Boolean
       val followUp = pigeonVar_list[4] as Boolean
       val surelyUser = pigeonVar_list[5] as Boolean
-      val problem = pigeonVar_list[6] as String?
-      return SmartRequest(words, tools, apps, locked, followUp, surelyUser, problem)
+      val learned = pigeonVar_list[6] as String?
+      val problem = pigeonVar_list[7] as String?
+      return SmartRequest(words, tools, apps, locked, followUp, surelyUser, learned, problem)
     }
   }
   fun toList(): List<Any?> {
@@ -317,6 +358,7 @@ data class SmartRequest (
       locked,
       followUp,
       surelyUser,
+      learned,
       problem,
     )
   }
@@ -328,7 +370,7 @@ data class SmartRequest (
       return true
     }
     val other = other as SmartRequest
-    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.followUp, other.followUp) && DeviceApiPigeonUtils.deepEquals(this.surelyUser, other.surelyUser) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
+    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.followUp, other.followUp) && DeviceApiPigeonUtils.deepEquals(this.surelyUser, other.surelyUser) && DeviceApiPigeonUtils.deepEquals(this.learned, other.learned) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
   }
 
   override fun hashCode(): Int {
@@ -339,11 +381,115 @@ data class SmartRequest (
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.locked)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.followUp)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.surelyUser)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.learned)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.problem)
     return result
   }
   override fun toString(): String {
-    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, followUp=$followUp, surelyUser=$surelyUser, problem=$problem)"
+    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, followUp=$followUp, surelyUser=$surelyUser, learned=$learned, problem=$problem)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class ReplayResult (
+  val status: ReplayStatus,
+  /** The last step, whose result is [dataJson]. */
+  val tool: String? = null,
+  val message: String? = null,
+  val dataJson: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ReplayResult {
+      val status = pigeonVar_list[0] as ReplayStatus
+      val tool = pigeonVar_list[1] as String?
+      val message = pigeonVar_list[2] as String?
+      val dataJson = pigeonVar_list[3] as String
+      return ReplayResult(status, tool, message, dataJson)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      status,
+      tool,
+      message,
+      dataJson,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ReplayResult
+    return DeviceApiPigeonUtils.deepEquals(this.status, other.status) && DeviceApiPigeonUtils.deepEquals(this.tool, other.tool) && DeviceApiPigeonUtils.deepEquals(this.message, other.message) && DeviceApiPigeonUtils.deepEquals(this.dataJson, other.dataJson)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.status)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.tool)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.message)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.dataJson)
+    return result
+  }
+  override fun toString(): String {
+    return "ReplayResult(status=$status, tool=$tool, message=$message, dataJson=$dataJson)"
+  }
+}
+
+/**
+ * A learned macro, phrase or preference, for the user to look at.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class LearnedThing (
+  val id: String,
+  val kind: String,
+  val title: String,
+  val detail: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): LearnedThing {
+      val id = pigeonVar_list[0] as String
+      val kind = pigeonVar_list[1] as String
+      val title = pigeonVar_list[2] as String
+      val detail = pigeonVar_list[3] as String
+      return LearnedThing(id, kind, title, detail)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      kind,
+      title,
+      detail,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as LearnedThing
+    return DeviceApiPigeonUtils.deepEquals(this.id, other.id) && DeviceApiPigeonUtils.deepEquals(this.kind, other.kind) && DeviceApiPigeonUtils.deepEquals(this.title, other.title) && DeviceApiPigeonUtils.deepEquals(this.detail, other.detail)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.id)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.kind)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.title)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.detail)
+    return result
+  }
+  override fun toString(): String {
+    return "LearnedThing(id=$id, kind=$kind, title=$title, detail=$detail)"
   }
 }
 
@@ -402,20 +548,40 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          SpecialAccess.ofRaw(it.toInt())
+          CommandSource.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          ReplayStatus.ofRaw(it.toInt())
+        }
+      }
+      132.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          SpecialAccess.ofRaw(it.toInt())
+        }
+      }
+      133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PolicyResult.fromList(it)
         }
       }
-      132.toByte() -> {
+      134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SmartRequest.fromList(it)
         }
       }
-      133.toByte() -> {
+      135.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ReplayResult.fromList(it)
+        }
+      }
+      136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          LearnedThing.fromList(it)
+        }
+      }
+      137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SpokenReply.fromList(it)
         }
@@ -429,20 +595,36 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is SpecialAccess -> {
+      is CommandSource -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is PolicyResult -> {
+      is ReplayStatus -> {
         stream.write(131)
+        writeValue(stream, value.raw.toLong())
+      }
+      is SpecialAccess -> {
+        stream.write(132)
+        writeValue(stream, value.raw.toLong())
+      }
+      is PolicyResult -> {
+        stream.write(133)
         writeValue(stream, value.toList())
       }
       is SmartRequest -> {
-        stream.write(132)
+        stream.write(134)
+        writeValue(stream, value.toList())
+      }
+      is ReplayResult -> {
+        stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is LearnedThing -> {
+        stream.write(136)
         writeValue(stream, value.toList())
       }
       is SpokenReply -> {
-        stream.write(133)
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -473,6 +655,30 @@ interface JarvisDeviceApi {
    * The answer cannot confirm anything.
    */
   fun ask(session: String, question: String, callback: (Result<String?>) -> Unit)
+  /**
+   * What the user wants instead of the last command, if this one corrects it.
+   * Empty when they did not say, and null when it corrects nothing.
+   */
+  fun correctionIn(session: String): String?
+  /**
+   * Repeats steps that were learned for a command, if there are any. Every
+   * step goes through the policy engine and asks the user like any other.
+   */
+  fun replay(session: String, callback: (Result<ReplayResult>) -> Unit)
+  /**
+   * Call once a command is done, with the [reply] the user will get, so that
+   * JARVIS can learn from it. Now and then it then reads out the reply and
+   * asks about a preference. In that case, returns what to say instead.
+   */
+  fun finishCommand(session: String, ok: Boolean, source: CommandSource, modelCalls: Long, reply: String, callback: (Result<String?>) -> Unit)
+  fun learnedThings(): List<LearnedThing>
+  /** How the last seven days went. */
+  fun learningSummary(): String
+  fun forgetLearned(id: String)
+  /** Forgets everything that was learned. */
+  fun resetLearning()
+  fun isLearning(): Boolean
+  fun setLearning(on: Boolean)
   /** The user's own key for the language model, which is stored encrypted. */
   fun readAiKey(): String?
   fun saveAiKey(key: String?)
@@ -591,6 +797,164 @@ interface JarvisDeviceApi {
                 reply.reply(DeviceApiPigeonUtils.wrapResult(data))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.correctionIn$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.correctionIn(sessionArg))
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.replay$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            api.replay(sessionArg) { result: Result<ReplayResult> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(DeviceApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(DeviceApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.finishCommand$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            val okArg = args[1] as Boolean
+            val sourceArg = args[2] as CommandSource
+            val modelCallsArg = args[3] as Long
+            val replyArg = args[4] as String
+            api.finishCommand(sessionArg, okArg, sourceArg, modelCallsArg, replyArg) { result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(DeviceApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(DeviceApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.learnedThings$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.learnedThings())
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.learningSummary$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.learningSummary())
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forgetLearned$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.forgetLearned(idArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.resetLearning$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.resetLearning()
+              listOf(null)
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.isLearning$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.isLearning())
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setLearning$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val onArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              api.setLearning(onArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              DeviceApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

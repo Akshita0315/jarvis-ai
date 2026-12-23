@@ -114,6 +114,23 @@ enum PolicyStatus {
   failed;
 }
 
+/// What worked out a command: a set phrase, learned steps or the language model.
+enum CommandSource {
+  phrase,
+  learned,
+  model;
+}
+
+/// Whether learned steps were repeated. [needsAnswer] means that they were, and
+/// that the answer is on the screen in the data. [over] means that the command
+/// has ended, for example because the user said no.
+enum ReplayStatus {
+  none,
+  done,
+  needsAnswer,
+  over;
+}
+
 /// Access that the user turns on in Android's settings, not in a prompt.
 enum SpecialAccess {
   brightness,
@@ -192,6 +209,7 @@ class SmartRequest {
     required this.locked,
     required this.followUp,
     required this.surelyUser,
+    this.learned,
     this.problem,
   });
 
@@ -211,6 +229,10 @@ class SmartRequest {
   /// people talking.
   bool surelyUser;
 
+  /// What JARVIS learned that may help with this command: similar commands,
+  /// corrections and preferences. Never text from a screen or a message.
+  String? learned;
+
   String? problem;
 
   List<Object?> _toList() {
@@ -221,6 +243,7 @@ class SmartRequest {
       locked,
       followUp,
       surelyUser,
+      learned,
       problem,
     ];
   }
@@ -237,7 +260,8 @@ class SmartRequest {
       locked: result[3]! as bool,
       followUp: result[4]! as bool,
       surelyUser: result[5]! as bool,
-      problem: result[6] as String?,
+      learned: result[6] as String?,
+      problem: result[7] as String?,
     );
   }
 
@@ -250,7 +274,7 @@ class SmartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(followUp, other.followUp) && _deepEquals(surelyUser, other.surelyUser) && _deepEquals(problem, other.problem);
+    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(followUp, other.followUp) && _deepEquals(surelyUser, other.surelyUser) && _deepEquals(learned, other.learned) && _deepEquals(problem, other.problem);
   }
 
   @override
@@ -259,7 +283,129 @@ class SmartRequest {
 
   @override
   String toString() {
-    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, followUp: $followUp, surelyUser: $surelyUser, problem: $problem)';
+    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, followUp: $followUp, surelyUser: $surelyUser, learned: $learned, problem: $problem)';
+  }
+}
+
+class ReplayResult {
+  ReplayResult({
+    required this.status,
+    this.tool,
+    this.message,
+    required this.dataJson,
+  });
+
+  ReplayStatus status;
+
+  /// The last step, whose result is [dataJson].
+  String? tool;
+
+  String? message;
+
+  String dataJson;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      status,
+      tool,
+      message,
+      dataJson,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static ReplayResult decode(Object result) {
+    result as List<Object?>;
+    return ReplayResult(
+      status: result[0]! as ReplayStatus,
+      tool: result[1] as String?,
+      message: result[2] as String?,
+      dataJson: result[3]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ReplayResult || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(status, other.status) && _deepEquals(tool, other.tool) && _deepEquals(message, other.message) && _deepEquals(dataJson, other.dataJson);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ReplayResult(status: $status, tool: $tool, message: $message, dataJson: $dataJson)';
+  }
+}
+
+/// A learned macro, phrase or preference, for the user to look at.
+class LearnedThing {
+  LearnedThing({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.detail,
+  });
+
+  String id;
+
+  String kind;
+
+  String title;
+
+  String detail;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      id,
+      kind,
+      title,
+      detail,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static LearnedThing decode(Object result) {
+    result as List<Object?>;
+    return LearnedThing(
+      id: result[0]! as String,
+      kind: result[1]! as String,
+      title: result[2]! as String,
+      detail: result[3]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! LearnedThing || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) && _deepEquals(kind, other.kind) && _deepEquals(title, other.title) && _deepEquals(detail, other.detail);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'LearnedThing(id: $id, kind: $kind, title: $title, detail: $detail)';
   }
 }
 
@@ -326,17 +472,29 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is PolicyStatus) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is SpecialAccess) {
+    }    else if (value is CommandSource) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    }    else if (value is PolicyResult) {
+    }    else if (value is ReplayStatus) {
       buffer.putUint8(131);
+      writeValue(buffer, value.index);
+    }    else if (value is SpecialAccess) {
+      buffer.putUint8(132);
+      writeValue(buffer, value.index);
+    }    else if (value is PolicyResult) {
+      buffer.putUint8(133);
       writeValue(buffer, value.encode());
     }    else if (value is SmartRequest) {
-      buffer.putUint8(132);
+      buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    }    else if (value is ReplayResult) {
+      buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    }    else if (value is LearnedThing) {
+      buffer.putUint8(136);
       writeValue(buffer, value.encode());
     }    else if (value is SpokenReply) {
-      buffer.putUint8(133);
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -351,12 +509,22 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : PolicyStatus.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : SpecialAccess.values[value];
+        return value == null ? null : CommandSource.values[value];
       case 131:
-        return PolicyResult.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ReplayStatus.values[value];
       case 132:
-        return SmartRequest.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SpecialAccess.values[value];
       case 133:
+        return PolicyResult.decode(readValue(buffer)!);
+      case 134:
+        return SmartRequest.decode(readValue(buffer)!);
+      case 135:
+        return ReplayResult.decode(readValue(buffer)!);
+      case 136:
+        return LearnedThing.decode(readValue(buffer)!);
+      case 137:
         return SpokenReply.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -477,6 +645,174 @@ class JarvisDeviceApi {
     )
     ;
     return pigeonVar_replyValue as String?;
+  }
+
+  /// What the user wants instead of the last command, if this one corrects it.
+  /// Empty when they did not say, and null when it corrects nothing.
+  Future<String?> correctionIn(String session) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.correctionIn$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[session]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
+
+  /// Repeats steps that were learned for a command, if there are any. Every
+  /// step goes through the policy engine and asks the user like any other.
+  Future<ReplayResult> replay(String session) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.replay$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[session]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as ReplayResult;
+  }
+
+  /// Call once a command is done, with the [reply] the user will get, so that
+  /// JARVIS can learn from it. Now and then it then reads out the reply and
+  /// asks about a preference. In that case, returns what to say instead.
+  Future<String?> finishCommand(String session, bool ok, CommandSource source, int modelCalls, String reply) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.finishCommand$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[session, ok, source, modelCalls, reply]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
+
+  Future<List<LearnedThing>> learnedThings() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.learnedThings$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<LearnedThing>();
+  }
+
+  /// How the last seven days went.
+  Future<String> learningSummary() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.learningSummary$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  Future<void> forgetLearned(String id) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forgetLearned$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Forgets everything that was learned.
+  Future<void> resetLearning() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.resetLearning$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<bool> isLearning() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.isLearning$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  Future<void> setLearning(bool on) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.setLearning$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
   }
 
   /// The user's own key for the language model, which is stored encrypted.

@@ -263,7 +263,7 @@ internal object ScreenRules {
             !CHANGES.containsMatchIn(if (isShort) "$label $name" else name)
     }
 
-    private fun isSearch(element: ScreenElement): Boolean {
+    fun isSearch(element: ScreenElement): Boolean {
         val names = element.label + " " + spaced(element.name)
         return SEARCH.containsMatchIn(names) && !WRITES.containsMatchIn(names)
     }

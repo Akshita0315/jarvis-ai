@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from backend.chat import router as chat_router
+from backend.learning import router as learning_router
 
 app = FastAPI(
     title="JARVIS AI",
@@ -15,6 +16,7 @@ app = FastAPI(
 
 # Register chat routes
 app.include_router(chat_router)
+app.include_router(learning_router)
 
 
 @app.get("/")

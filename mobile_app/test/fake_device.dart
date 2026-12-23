@@ -77,6 +77,7 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
     locked: locked,
     followUp: followUp,
     surelyUser: surelyUser,
+    learned: learned,
     problem: problem,
   );
   @override
@@ -87,6 +88,45 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
     questions.add(question);
     return answers.isEmpty ? null : answers.removeAt(0);
   }
+
+  /// What the native side makes of a correction and of learned steps.
+  String? correction;
+  var replayed = ReplayResult(status: ReplayStatus.none, dataJson: '{}');
+  String? learned;
+  final finished = <(bool ok, CommandSource source, int calls, String reply)>[];
+  String? closing;
+  final things = <LearnedThing>[];
+  var learns = true;
+
+  @override
+  Future<String?> correctionIn(String session) async => correction;
+  @override
+  Future<ReplayResult> replay(String session) async => replayed;
+  @override
+  Future<String?> finishCommand(
+    String session,
+    bool ok,
+    CommandSource source,
+    int modelCalls,
+    String reply,
+  ) async {
+    finished.add((ok, source, modelCalls, reply));
+    return closing;
+  }
+
+  @override
+  Future<List<LearnedThing>> learnedThings() async => [...things];
+  @override
+  Future<String> learningSummary() async => '3 commands in 7 days';
+  @override
+  Future<void> forgetLearned(String id) async =>
+      things.removeWhere((one) => one.id == id);
+  @override
+  Future<void> resetLearning() async => things.clear();
+  @override
+  Future<bool> isLearning() async => learns;
+  @override
+  Future<void> setLearning(bool on) async => learns = on;
 
   @override
   Future<String?> readAiKey() async => aiKey;

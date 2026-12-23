@@ -24,6 +24,9 @@ messages_collection = db["messages"]
 memories_collection = db["memories"]
 tasks_collection = db["tasks"]
 
+# How commands on the laptop went. See backend/learning.py.
+episodes_collection = db["episodes"]
+
 # Phones that may use the phone API, and the code that adds one.
 phones_collection = db["phones"]
 pairing_collection = db["phone_pairing"]

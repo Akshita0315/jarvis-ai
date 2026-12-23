@@ -1,5 +1,9 @@
 package com.jarvis.jarvis_device.policy
 
+import com.jarvis.jarvis_device.learning.Learning
+import com.jarvis.jarvis_device.learning.PlanCheck
+import com.jarvis.jarvis_device.learning.Replay
+import com.jarvis.jarvis_device.learning.Replayed
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -248,16 +252,41 @@ internal class Bench(
     private var savedMemories: String? = null
     val memories = Memories({ savedMemories }, { savedMemories = it })
 
+    var savedLearning: String? = null
+    var appVersion = "1"
+    val summaries = mutableListOf<String>()
+    val learning = newLearning()
+
+    /** What learning is after a restart. */
+    fun newLearning() = Learning(
+        { savedLearning }, { savedLearning = it }, { time }, { time }, gate()::allowed, { appVersion },
+        PlanCheck(gate())::problem, { summaries += it },
+    )
+
     val engine = PolicyEngine(
-        store, log, gate(), Resolver(gate(), phone, phone, notificationControl()::newestFrom) { locked }, this,
+        store, log, gate(),
+        Resolver(gate(), phone, phone, notificationControl()::newestFrom, { locked }, { learning.contactFor(it) }), this,
         ActionRunner(
             gate(),
             phone, screenControl(), notificationControl(),
             ChatControl(gate(), phone, screen, { store.stopped }, ::later), memories,
         ) { NOW },
         { locked }, { time }, { time }, { mediaPlaying },
-        { onStopped() },
+        { onStopped() }, learning,
     )
+
+    private val replay = Replay(learning, engine::submit, ::later)
+
+    /** Repeats what was learned for the command. Null while the user is being asked. */
+    fun replay(session: String): Replayed? {
+        var result: Replayed? = null
+        replay.run(engine.session(session)!!) { result = it }
+        runLater()
+        return result.also { lastReplay = { result } }
+    }
+
+    /** The outcome of [replay], once a question was answered. */
+    var lastReplay: () -> Replayed? = { null }
 
     private fun screenControl() = ScreenControl(
         gate(), screen, { store.stopped }, { locked }, phone::openApp, ::later,

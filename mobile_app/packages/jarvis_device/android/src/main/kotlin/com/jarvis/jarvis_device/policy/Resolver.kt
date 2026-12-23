@@ -11,6 +11,8 @@ internal class Resolver(
     /** The newest notification from someone that takes a reply. */
     private val messageFrom: (String) -> PhoneNotification?,
     private val isLocked: () -> Boolean,
+    /** Who the user said they mean by a name. The question still reads out the real contact. */
+    private val nickname: (String) -> String? = { null },
 ) {
     fun resolve(action: Action, session: CommandSession): Action = when (action) {
         is OpenApp -> action.copy(app = apps.find(action.name))
@@ -108,7 +110,7 @@ internal class Resolver(
     }
 
     private fun personNamed(name: String): Person {
-        val people = findPeople(name)
+        val people = findPeople(nickname(name) ?: name)
         if (people.isEmpty()) {
             throw ToolError("contact_not_found", "I could not find $name in your contacts.")
         }

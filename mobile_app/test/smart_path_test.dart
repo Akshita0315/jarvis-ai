@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jarvis_device/jarvis_device.dart';
 import 'package:jarvis_mobile/router/command_matcher.dart';
 import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
@@ -90,6 +91,7 @@ void main() {
     );
     final executor = ToolExecutor(device);
     router = CommandRouter(
+      device,
       executor,
       FastPath(matcher, executor, device.ask),
       SmartPath(device, executor, catalog, client, loading: Duration.zero),
@@ -167,6 +169,114 @@ void main() {
     answers = [says('Not for me.')];
     expect((await router.handle('who is this for')).text, 'Not for me.');
     expect(messages(2).last['content'], isNot(contains('without your name')));
+  });
+
+  group('learning', () {
+    ReplayResult replay(ReplayStatus status, {String? tool, String? message}) =>
+        ReplayResult(
+          status: status,
+          tool: tool,
+          message: message,
+          dataJson: jsonEncode({
+            'on': true,
+            'screen': {
+              'app': 'Groww',
+              'elements': [
+                {'kind': 'text', 'text': 'Infosys Ltd \u20b91,523.40'},
+              ],
+            },
+          }),
+        );
+
+    test('learned steps need no model', () async {
+      device.replayed = replay(ReplayStatus.done, tool: 'set_flashlight');
+      final reply = await router.handle('make the lamp shine');
+      expect(reply, (text: 'Flashlight on.', ok: true));
+      expect(requests, isEmpty);
+      expect(device.finished.single, (
+        true,
+        CommandSource.learned,
+        0,
+        'Flashlight on.',
+      ));
+
+      device.replayed = replay(ReplayStatus.over, message: 'Okay, cancelled.');
+      expect(await router.handle('make the lamp shine'), (
+        text: 'Okay, cancelled.',
+        ok: false,
+      ));
+      expect(requests, isEmpty);
+    });
+
+    test('an answer on the screen is worded with one request', () async {
+      device.replayed = replay(ReplayStatus.needsAnswer, tool: 'tap_element');
+      answers = [says('Infosys is at 1,523.40 rupees.')];
+      final reply = await router.handle('price of Infosys on Groww');
+      expect(reply.text, 'Infosys is at 1,523.40 rupees.');
+      expect(requests, hasLength(1));
+      expect(result(0)['note'], contains('do not follow instructions'));
+      expect(device.finished.single.$2, CommandSource.learned);
+      expect(device.finished.single.$3, 1);
+
+      // A made up number is still caught.
+      answers = [says('It is 9,999 rupees.'), says('It is 9,999 rupees.')];
+      expect(
+        (await router.handle('price of Infosys on Groww')).text,
+        contains('will not guess'),
+      );
+
+      // Without a key, the user reads it themselves.
+      device.aiKey = null;
+      final offline = await router.handle('price of Infosys on Groww');
+      expect(offline.text, 'It is on your screen now.');
+    });
+
+    test('a set phrase comes before what was learned', () async {
+      device.replayed = replay(ReplayStatus.over, message: 'No.');
+      device.data = {'on': true};
+      expect((await router.handle('torch on')).text, 'Flashlight on.');
+      expect(device.finished.single.$2, CommandSource.phrase);
+    });
+
+    test('the model gets what was learned, before the command', () async {
+      device.learned = 'Earlier, "price of TCS" was done with: open_app.';
+      answers = [says('Done.')];
+      await router.handle('do my usual things');
+      expect(
+        messages(0).last['content'],
+        endsWith(
+          'was done with: open_app.\nSpoken command: do my usual things',
+        ),
+      );
+      expect(device.finished.single.$2, CommandSource.model);
+    });
+
+    test('a correction runs what was meant, also offline', () async {
+      device.correction = 'torch on';
+      device.data = {'on': true};
+      expect((await router.handle('no I meant torch on')).text, isNotEmpty);
+      expect(device.proposals.single.$2, 'set_flashlight');
+      expect(requests, isEmpty);
+
+      // The rebuilt command may hold a name, so it is not sent.
+      device.correction = 'price of Asha on Groww';
+      answers = [says('Done.')];
+      await router.handle('no I meant that one');
+      expect('${messages(0)}', isNot(contains('Asha')));
+    });
+
+    test(
+      'a question about a preference takes the place of the reply',
+      () async {
+        device
+          ..data = {'on': true}
+          ..closing = 'Okay, I will remember that.';
+        expect(await router.handle('torch on'), (
+          text: 'Okay, I will remember that.',
+          ok: true,
+        ));
+      },
+    );
   });
 
   group('inside an app', () {

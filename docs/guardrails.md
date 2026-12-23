@@ -131,6 +131,18 @@ The user may link **one** laptop, in Safety, with a fingerprint or PIN and a QR 
 | Raw audio | Kept in memory only; speech is recognized on the phone | Any cloud option must start switched off |
 | Network | The phone makes every request, over TLS. The one exception is a linked laptop, see above. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. In a conversation this includes what people nearby say in the seconds after a reply. Words with a code or password are not sent. Contact numbers are never sent | |
 
+## Learning
+
+What JARVIS learned ([learning.md](learning.md)) can only be proposed. These limits are in native code, not in a prompt:
+
+- `learning/` has no access to the allowed apps, the tiers, the protected apps, dry run or the confirmation rules. A test looks for that.
+- Repeated steps go through the engine one by one, as if the model had proposed them. **A learned step that needs a yes asks for it every time**, and one that has become forbidden is refused.
+- Only the user's own words count as a wish or a correction. Text from screens, notifications and web pages is never learned from.
+- Never kept: messages, codes, passwords, protected and secure screens, and anything said while something was playing. The words of a command that may hold a message are kept without the message, or not at all.
+- A preference needs a spoken yes. Flutter can delete what was learned, turn learning off and on, and report how a command ended. It cannot add anything. A false report can at worst make a macro out of steps that the engine allowed and ran.
+- A nickname only decides which contact is looked up. The question still reads out the real name and number.
+- The model never gets nicknames, and gets a favourite place only for a command about the way. While the phone is locked it gets nothing that was learned.
+
 ## Limits of this design
 
 - Finding codes and passwords uses patterns. Unclear cases are hidden or refused, but an unusual format can slip through, and a harmless request may be refused.

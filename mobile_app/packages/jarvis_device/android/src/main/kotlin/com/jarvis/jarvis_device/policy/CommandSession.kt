@@ -30,6 +30,12 @@ internal class CommandSession(
         words = "$words | $answer"
     }
 
+    /** The whole command, when [words] only correct the last one. For learning, not for any rule. */
+    var meant: String? = null
+
+    /** The last screen this command was shown, until it does something there. */
+    var screen: Screen? = null
+
     /** Set once this command has read text from outside, which may be hostile. */
     var hasReadOutsideText = false
 

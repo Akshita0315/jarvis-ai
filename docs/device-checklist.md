@@ -145,6 +145,14 @@ In the app, allow **Notification access** and **Photos** (choose "Allow all"). I
 - [ ] The same again, but press Home while it works: it stops and does not reopen the app.
 - [ ] Answer a question with only "yes": JARVIS says what to say, and does nothing until then.
 
+## Learning
+
+- [ ] Ask for the price of three different stocks in the same app. The fourth is clearly faster, and the price is right.
+- [ ] Open **Jarvis memory**: the macro is listed. Delete it: the next price takes the longer way again.
+- [ ] Ask for something in the wrong app, then say "no, I meant" and the right one: it does that, without the whole command again.
+- [ ] Set the volume to about the same level three times: JARVIS asks once whether to remember it. Say "no": it never asks again.
+- [ ] Send three messages with a sentence that only the model understands. The fourth still reads out the name and text and waits for "yes, send".
+
 ## Your voice only
 
 In Safety, choose **Follow only my voice**. It downloads 27 MB once and has you read ten sentences.

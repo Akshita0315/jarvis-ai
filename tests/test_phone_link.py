@@ -346,6 +346,10 @@ class AssistantTest(unittest.TestCase):
             patch = mock.patch.object(assistant, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        # Nothing here may reach a backend that is running.
+        patch = mock.patch.object(assistant.learning, "record")
+        self.recorded = patch.start()
+        self.addCleanup(patch.stop)
 
     def speak(self, text, may_interrupt=True):
         self.said.append(text)
@@ -419,6 +423,29 @@ class AssistantTest(unittest.TestCase):
             assistant.process_command("try again")
         self.assertEqual([call.args for call in ask.call_args_list],
                          [("tell me a joke",)] * 2)
+
+    def test_how_a_command_went_is_recorded(self):
+        def last():
+            return self.recorded.call_args.args[:3]
+
+        assistant.process_command("open notepad")
+        self.assertEqual(last(), ("laptop", "open notepad", True))
+        assistant.handle_local_command.return_value = "I couldn't find a file named a."
+        assistant.process_command("open file a")
+        self.assertEqual(last(), ("laptop", "open file a", False))
+        self.phone.run.return_value = False
+        assistant.process_command("open WhatsApp on my phone")
+        self.assertEqual((last()[0], last()[2]), ("phone", False))
+
+    def test_a_correction_runs_what_was_meant(self):
+        assistant.process_command("no, I meant open notepad")
+        assistant.handle_local_command.assert_called_with("open notepad")
+        # It cannot stand for a yes to an open question about a file.
+        with mock.patch.object(
+            assistant.system_control, "PENDING_ACTION", {"type": "delete"}
+        ):
+            assistant.process_command("no, I meant yes")
+        assistant.handle_local_command.assert_called_with("no, I meant yes")
 
     def test_a_question_about_a_file_is_heard_to_its_end(self):
         with mock.patch.object(

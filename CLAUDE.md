@@ -61,6 +61,7 @@ Start the backend, then the voice client in a second terminal:
 | `MONGODB_URI` | Yes, import fails without it | MongoDB Atlas connection string |
 | `NVIDIA_API_KEY` | Yes, import fails without it | NVIDIA NIM API key |
 | `ANTHROPIC_API_KEY` | Phone API only | Claude. Not needed after `ant auth login` |
+| `JARVIS_LEARNING` | No | `off` keeps no episodes |
 | `NVIDIA_MODEL` | No | Defaults to `deepseek-ai/deepseek-v4.1-flash` |
 | `GEMINI_API_KEY` | Only for `test_gemini.py` | Left over from the earlier Gemini version |
 
@@ -72,6 +73,7 @@ The local `.env` also defines `GOOGLE_GENAI_HTTP_CLIENT`, which no project code 
 - `backend/chat.py`: every chat and memory route, the system prompt, and the LLM call.
 - `backend/store.py`: history and memory functions, shared with the phone API.
 - `backend/phone/`: see "Phone API".
+- `backend/learning.py`: how commands on the laptop went (`episodes`, kept 90 days), corrections for the system prompt, and the weekly numbers. `safe_words` drops anything that may be a message or a code.
 - `database/connection.py`: one shared `MongoClient` and the collection handles.
 
 | Route | Behaviour |
@@ -80,6 +82,7 @@ The local `.env` also defines `GOOGLE_GENAI_HTTP_CLIENT`, which no project code 
 | `POST /chat` | Body `{message (1-10000 chars), session_id? (max 128)}`; returns `status`, `session_id`, `user_message`, `jarvis_response`, `memory_saved` |
 | `POST /memory` | Body `{content (1-1000 chars)}`; exact duplicates are not saved again |
 | `GET /memories` | All memories, newest first |
+| `POST /episodes`, `DELETE /episodes`, `GET /learning/summary` | Used by the voice client; see `docs/learning.md` |
 | `DELETE /memory/{memory_id}` | 400 for an invalid id, 404 if not found |
 
 How `/chat` works:
@@ -101,6 +104,7 @@ A `mongodb+srv://` hostname is looked up when `database/connection.py` is import
 | `memories` | `user_id`, `content`, `created_at` |
 | `users`, `tasks` | Handles defined, not used |
 | `phones`, `phone_pairing` | Phones that may use the phone API, and the current pairing code. Hashes only |
+| `episodes` | `time`, `words`, `place`, `outcome`, `ms`, `correction` |
 | `connection_tests` | Written by `test_mongodb.py` |
 
 - Assistant messages are stored with role `model` (a Gemini convention) and mapped to `assistant` when read. Keep accepting both.
@@ -146,6 +150,8 @@ Tests use the real SDK with a fake network. They set `MONGODB_URI` themselves an
 - `voice/speaking.py` makes the sound, plays it and listens in one stream, and takes JARVIS's own voice out of what it hears (`EchoCanceller`). `CutIn` says "yes" or "perhaps"; on "perhaps", JARVIS pauses for a second to hear whether somebody goes on talking. What was said over JARVIS is never recognized. The numbers were measured in simulated rooms (`tests/test_speaking.py`), not on many laptops: measure again before changing them.
 - While a command runs, "Hey JARVIS" gives it up (`NameWatch`, `Interrupted`); on the phone too, through `end`. After a cut, "stop" only means be quiet.
 - `UNANSWERED` keeps a command that got no answer, so "try again" or "proceed with the last command" repeats it. `LAST_SAID` is for "say that again".
+
+`voice/learning.py`: reports each command to the backend in the background. `CORRECTION` must stay equal to the one in `backend/learning.py`; a test checks it. While a file question is open, "no, I meant …" is not rewritten, so it can never become a yes.
 
 `voice/speaker_check.py`: recognises the user's voice offline (WeSpeaker ResNet34-LM, CC BY 4.0, in the git-ignored `voice/models/`). Run it as `python -m voice.speaker_check` with `learn`, `test`, `forget` or `download`.
 
@@ -194,9 +200,10 @@ Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/arc
 - Notifications: `NotificationService.kt` must never handle Android's events; it only looks when asked. `policy/NotificationActions.kt` holds the rules for what may be read out or answered, and `policy/NotificationControl.kt` checks the app before reading and the notification again before acting. `Pictures.kt` finds and shares the newest photo or screenshot.
 - `packages/jarvis_device/.../voice/`: `VoiceLoop.kt` decides whose turn it is to hear or speak and is tested on the PC. It listens on after a reply (`keepsTalking` in Safety, on by default) while `chances` last, and lets the user interrupt. Never recognize words while JARVIS speaks: what it reads out could become a command. `Interruption.kt` only notices a voice; measure before changing its numbers. `WakeWord.kt` runs the openWakeWord models in `src/main/assets/wakeword/` (non-commercial licence, see `LICENSE.md` there). `ListeningService.kt` keeps it running, and `Microphone.kt` and `Voice.kt` are the Android parts. Never store, log or send sound or recognized words.
 - The user's voice: `SpeakerCheck.kt` does the same as the laptop's `voice/speaker_check.py`, with the same model and limits; change both together. `UserVoice.kt` keeps the voiceprint and downloads the model, `LearnVoiceActivity.kt` teaches it. Once a voice is learned, `Recording.kt` records each sentence and passes it to Android's recognizer (`EXTRA_AUDIO_SOURCE`, not tried on the phone yet). If the voice cannot be checked, never fall back to hearing everyone.
+- `packages/jarvis_device/.../learning/`: what JARVIS learned, in plain Kotlin; read `docs/learning.md` first. `Learning.kt` records and decides, `Phrasing.kt` matches words, `Selector.kt` finds buttons again, `PlanCheck.kt` checks a plan before it becomes a macro and `Replay.kt` repeats it through `engine.submit`. It must never get access to the allowed apps, tiers, dry run or confirmations. A new tool is not learned until it is added to `REPEATABLE` in `PlanCheck.kt`. `LearningFile.kt` keeps it encrypted. `lib/learning_page.dart` can show and delete, never add.
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path.
-- `lib/router/fast_path.dart`: match, ask for what is missing, find where a contact's name ends, propose, and word the reply. Asking goes through `VoiceLoop.askMore`; an answer never counts as a yes. `command_router.dart` uses it first and the smart path otherwise.
+- `lib/router/fast_path.dart`: match, ask for what is missing, find where a contact's name ends, propose, and word the reply. Asking goes through `VoiceLoop.askMore`; an answer never counts as a yes. `command_router.dart` uses it first, then learned steps (`replay`), then the smart path, and always ends with `finishCommand`.
 - `lib/smart/`: the optional language model loop. `nvidia.dart` is the HTTP client, `smart_path.dart` the tool loop, `prompt.dart` the system prompt and the note for commands heard without the wake word. Words sent to it must come from `forModel`, which holds back codes and passwords. Run tool calls only when `finish_reason` is `tool_calls`. Keep reasoning on: without it the model makes up prices. `inventedNumber` catches numbers that no tool returned, and `firstPageNote` makes the model check a number it took from an app's first page (it gave NIFTY 50 as a stock's price). `search_in_app` exists only here: it runs `open_app`, `read_screen`, `tap_element` and `type_text` without asking the model in between, and each still goes to the engine. An app opens where it was left, so it presses back until it finds a search. `ToolExecutor` fills in "him" and "the same message"; the model is never told the name. A follow-up such as "and Infosys" stays in the app of the last command (`goesOn`, `stillInNote`). After a question of the model, the next words skip the offline phrases (`takesAnswer`) and come with the question (`answerNote`): without it, the model greeted the user back instead of sending "hello". A new tool that returns other people's text belongs in `_outsideText`.
 - The user types their own NVIDIA key in the app (`lib/ai_page.dart`); it is stored encrypted by `SecretStore`.
 - `lib/tools/weather.dart`: Open-Meteo, called after the engine allowed `get_weather`.

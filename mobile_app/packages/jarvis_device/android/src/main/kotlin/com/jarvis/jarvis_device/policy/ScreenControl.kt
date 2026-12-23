@@ -106,6 +106,7 @@ internal class ScreenControl(
             when (action) {
                 ReadScreen -> {
                     val show = { seen: Screen ->
+                        session.screen = seen
                         job.succeed(ScreenRules.describe(seen, session::remember))
                     }
                     val opening = session.opening
@@ -329,6 +330,7 @@ internal class ScreenControl(
             later(SETTLE_MS) {
                 step {
                     settle(SETTLE_TRIES) { seen ->
+                        session.screen = seen
                         succeed(data + ("screen" to ScreenRules.describe(seen, session::remember)))
                     }
                 }
