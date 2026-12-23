@@ -142,6 +142,13 @@ Tests use the real SDK with a fake network. They set `MONGODB_URI` themselves an
 - One `session_id` lasts for the life of the process, including through sleep.
 - `speak()` runs `speak_text.py` in a new process for each utterance, passing text on stdin. It blocks until speech finishes.
 
+`voice/speaker_check.py`: recognises the user's voice offline (WeSpeaker ResNet34-LM, CC BY 4.0, in the git-ignored `voice/models/`). Run it as `python -m voice.speaker_check` with `learn`, `test`, `forget` or `download`.
+
+- Until a voice is learned, anyone is heard. Afterwards `listen()` checks every recording **before** it goes to Google, and drops other voices. A yes to a pending action needs a closer match and at least 0.6s of speech.
+- If a voiceprint exists but cannot be used, the assistant does not start. Never make it fall back to hearing everyone.
+- The voiceprint (`voice/private/voiceprint.bin`, git-ignored) is encrypted by Windows for this account. Never save recordings or commit it.
+- The wake word itself is not checked: anyone can wake JARVIS, but not command it. A good recording or a cloned voice can fool the check.
+
 `voice/system_control.py`: `handle_local_command(text)` returns a string to speak, or `None` to pass the text to the LLM. Phrases are not matched here: `voice/command_grammar.py` matches them against `shared/grammar.json` and returns a tool name and arguments, and the `TOOLS` dictionary maps the tool to a function. Confirm and cancel words, and prompts for missing details, are still handled in `handle_local_command`.
 
 | Say | Effect |

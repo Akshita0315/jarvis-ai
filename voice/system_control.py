@@ -505,6 +505,15 @@ TOOLS = {
 RULES = load_rules("windows")
 
 
+def is_yes(message):
+    """Whether this confirms a pending action."""
+
+    return message.strip().lower() in [
+        "confirm", "yes", "yes confirm",
+        "proceed", "do it", "confirm it", "go ahead"
+    ]
+
+
 def handle_local_command(message):
     message = message.strip()
     command = message.lower()
@@ -516,10 +525,7 @@ def handle_local_command(message):
     # CONFIRMATION
     # ----------------------------------------------
 
-    if command in [
-        "confirm", "yes", "yes confirm",
-        "proceed", "do it", "confirm it", "go ahead"
-    ]:
+    if is_yes(command):
         return confirm_pending_action()
 
     if command in [

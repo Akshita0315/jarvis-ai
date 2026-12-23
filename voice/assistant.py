@@ -14,9 +14,13 @@ from openwakeword.model import Model
 
 # Import local computer-control functions
 try:
-    from .system_control import handle_local_command
+    from . import system_control
+    from .speaker_check import Verdict, VoiceCheckError, load_check
 except ImportError:
-    from system_control import handle_local_command
+    import system_control
+    from speaker_check import Verdict, VoiceCheckError, load_check
+
+handle_local_command = system_control.handle_local_command
 
 
 # --------------------------------------------------
@@ -34,6 +38,10 @@ recognizer = sr.Recognizer()
 # Keep one conversation session throughout the
 # lifetime of the assistant process.
 CURRENT_SESSION_ID = str(uuid4())
+
+# Recognises the user's voice. None until they taught it with
+# "python -m voice.speaker_check learn".
+VOICE_CHECK = None
 
 
 # --------------------------------------------------
@@ -143,9 +151,8 @@ def listen_for_wake_word():
 # AUTOMATIC SPEECH DETECTION
 # --------------------------------------------------
 
-def listen():
-
-    print("\nListening for your command...")
+def record():
+    """Record until silence. None when nobody spoke."""
 
     FRAME_DURATION = 0.1
 
@@ -169,136 +176,195 @@ def listen():
         SPEECH_START_TIMEOUT / FRAME_DURATION
     )
 
-    try:
+    with sd.InputStream(
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="int16",
+        blocksize=FRAME_SAMPLES
+    ) as stream:
 
-        with sd.InputStream(
-            samplerate=SAMPLE_RATE,
-            channels=1,
-            dtype="int16",
-            blocksize=FRAME_SAMPLES
-        ) as stream:
+        # Calibrate background noise.
+        noise_levels = []
 
-            # Calibrate background noise.
-            noise_levels = []
+        for _ in range(5):
 
-            for _ in range(5):
-
-                audio, overflowed = stream.read(
-                    FRAME_SAMPLES
-                )
-
-                if overflowed:
-                    continue
-
-                level = np.sqrt(
-                    np.mean(
-                        audio.astype(np.float32) ** 2
-                    )
-                )
-
-                noise_levels.append(level)
-
-            ambient_noise = (
-                np.mean(noise_levels)
-                if noise_levels
-                else 0
+            audio, overflowed = stream.read(
+                FRAME_SAMPLES
             )
 
-            threshold = max(
-                350,
-                ambient_noise * 2.5
+            if overflowed:
+                continue
+
+            level = np.sqrt(
+                np.mean(
+                    audio.astype(np.float32) ** 2
+                )
             )
 
-            print("Waiting for speech...")
+            noise_levels.append(level)
 
-            audio_frames = []
-            pre_roll = deque(maxlen=3)
+        ambient_noise = (
+            np.mean(noise_levels)
+            if noise_levels
+            else 0
+        )
 
-            speech_started = False
-            silence_counter = 0
-            wait_counter = 0
+        threshold = max(
+            350,
+            ambient_noise * 2.5
+        )
 
-            # Record until silence or maximum duration.
-            while len(audio_frames) < MAX_FRAMES:
+        print("Waiting for speech...")
 
-                audio, overflowed = stream.read(
-                    FRAME_SAMPLES
+        audio_frames = []
+        pre_roll = deque(maxlen=3)
+
+        speech_started = False
+        silence_counter = 0
+        wait_counter = 0
+
+        # Record until silence or maximum duration.
+        while len(audio_frames) < MAX_FRAMES:
+
+            audio, overflowed = stream.read(
+                FRAME_SAMPLES
+            )
+
+            if overflowed:
+                continue
+
+            audio = audio.copy()
+
+            volume = np.sqrt(
+                np.mean(
+                    audio.astype(np.float32) ** 2
                 )
+            )
 
-                if overflowed:
-                    continue
+            if not speech_started:
 
-                audio = audio.copy()
+                pre_roll.append(audio)
 
-                volume = np.sqrt(
-                    np.mean(
-                        audio.astype(np.float32) ** 2
+                wait_counter += 1
+
+                if volume > threshold:
+
+                    speech_started = True
+
+                    print(
+                        "Speech detected. Recording..."
                     )
-                )
 
-                if not speech_started:
+                    audio_frames.extend(pre_roll)
 
-                    pre_roll.append(audio)
+                elif wait_counter >= START_TIMEOUT_FRAMES:
 
-                    wait_counter += 1
+                    print(
+                        "No speech detected. Continuing..."
+                    )
 
-                    if volume > threshold:
+                    return None
 
-                        speech_started = True
+            else:
 
-                        print(
-                            "Speech detected. Recording..."
-                        )
+                audio_frames.append(audio)
 
-                        audio_frames.extend(pre_roll)
+                if volume < threshold:
 
-                    elif wait_counter >= START_TIMEOUT_FRAMES:
-
-                        print(
-                            "No speech detected. Continuing..."
-                        )
-
-                        return None
+                    silence_counter += 1
 
                 else:
 
-                    audio_frames.append(audio)
+                    silence_counter = 0
 
-                    if volume < threshold:
+                if silence_counter >= SILENCE_FRAMES:
 
-                        silence_counter += 1
+                    print("Speech completed.")
 
-                    else:
+                    break
 
-                        silence_counter = 0
+        if not audio_frames:
+            return None
 
-                    if silence_counter >= SILENCE_FRAMES:
+        return np.concatenate(
+            audio_frames,
+            axis=0
+        )
 
-                        print("Speech completed.")
 
-                        break
+# --------------------------------------------------
+# WHOSE VOICE
+# --------------------------------------------------
 
-            if not audio_frames:
-                return None
+def is_users_voice(result, strict=False):
+    """Whether the user spoke. Asks for a repeat when it is unsure."""
 
-            recorded_audio = np.concatenate(
-                audio_frames,
-                axis=0
-            )
+    if VOICE_CHECK is None:
+        return True
 
-            audio_data = sr.AudioData(
-                recorded_audio.tobytes(),
-                SAMPLE_RATE,
-                2
-            )
+    verdict = VOICE_CHECK.judge(result, strict=strict)
 
-            command = recognizer.recognize_google(
-                audio_data
-            )
+    if verdict is Verdict.MATCH:
+        return True
 
-            print(f"You: {command}")
+    print(f"Voice check: {verdict.value} ({result[0]:.2f})")
 
-            return command.strip()
+    if verdict is Verdict.UNSURE:
+
+        speak(
+            "I need to be sure it is you. Please say: yes, confirm."
+            if strict
+            else "I am not sure that was you. Please say it again."
+        )
+
+    # Anyone else is ignored without a word.
+    return False
+
+
+def is_yes_to_pending(command):
+
+    return (
+        system_control.PENDING_ACTION is not None
+        and system_control.is_yes(command)
+    )
+
+
+def listen():
+
+    print("\nListening for your command...")
+
+    try:
+
+        recorded_audio = record()
+
+        if recorded_audio is None:
+            return None
+
+        # Before recognition, so that the speech of other people is
+        # not sent to Google.
+        result = VOICE_CHECK and VOICE_CHECK.score(recorded_audio)
+
+        if not is_users_voice(result):
+            return None
+
+        audio_data = sr.AudioData(
+            recorded_audio.tobytes(),
+            SAMPLE_RATE,
+            2
+        )
+
+        command = recognizer.recognize_google(
+            audio_data
+        )
+
+        print(f"You: {command}")
+
+        if is_yes_to_pending(command) and not is_users_voice(
+            result, strict=True
+        ):
+            return None
+
+        return command.strip()
 
     except sr.UnknownValueError:
 
@@ -575,6 +641,27 @@ def continuous_conversation():
 # --------------------------------------------------
 
 def main():
+
+    global VOICE_CHECK
+
+    try:
+
+        VOICE_CHECK = load_check()
+
+    except VoiceCheckError as error:
+
+        print(f"Voice check error: {error.__cause__}")
+
+        speak(str(error))
+
+        return
+
+    if VOICE_CHECK is None:
+
+        print(
+            "\nAnyone can give commands. To allow only your voice, run: "
+            "python -m voice.speaker_check learn"
+        )
 
     speak(
         "JARVIS is online. "
