@@ -83,6 +83,23 @@ class SafetyActivity : Activity() {
             }
         }
 
+        text(
+            if (store.keepsTalking) {
+                "After a reply, JARVIS listens on for a few seconds, so you need not say " +
+                    "\"Hey JARVIS\" again. You can also talk while it speaks. Other people nearby " +
+                    "may be heard too."
+            } else {
+                "Every command needs \"Hey JARVIS\"."
+            },
+        )
+        if (store.keepsTalking) {
+            button("Always need \"Hey JARVIS\"") { store.keepsTalking = false; showControls() }
+        } else {
+            button("Keep the conversation going") {
+                verify { store.keepsTalking = true; showControls() }
+            }
+        }
+
         text("See how JARVIS asks before it sends or calls. Nothing is sent.")
         button("Practise a confirmation") {
             safety.engine.practise { say(it.message ?: "You confirmed. Nothing was sent.") }

@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.ToneGenerator
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -38,15 +39,20 @@ internal class Microphone(
 
     override fun waitForWakeWord(onHeard: () -> Unit) {
         close()
-        waiting = WakeWordThread(onHeard).also { it.start() }
+        waiting = WakeWordThread(null) { onHeard() }.also { it.start() }
     }
 
-    override fun listen(onHeard: (Heard) -> Unit) {
+    override fun waitForInterruption(anyVoice: Boolean, onHeard: (byName: Boolean) -> Unit) {
+        close()
+        waiting = WakeWordThread(anyVoice, onHeard).also { it.start() }
+    }
+
+    override fun listen(beep: Boolean, onHeard: (Heard) -> Unit) {
         close()
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             return onHeard(Heard.Problem("This phone has no offline speech recognition."))
         }
-        sentence = Sentence(onHeard).also { it.start() }
+        sentence = Sentence(beep, onHeard).also { it.start() }
     }
 
     override fun close() {
@@ -64,7 +70,11 @@ internal class Microphone(
         }.start()
     }
 
-    private inner class WakeWordThread(private val onHeard: () -> Unit) : Thread("wake word") {
+    private inner class WakeWordThread(
+        /** Null unless JARVIS is speaking; then whether any voice may interrupt it. */
+        private val anyVoice: Boolean?,
+        private val onHeard: (byName: Boolean) -> Unit,
+    ) : Thread("wake word") {
         @Volatile private var isOpen = true
         private var recorder: AudioRecord? = null
 
@@ -87,8 +97,8 @@ internal class Microphone(
                     return
                 }
                 while (isOpen) {
-                    if (hearsWakeWord()) {
-                        main.post(onHeard)
+                    hearsUser()?.let { byName ->
+                        main.post { onHeard(byName) }
                         return
                     }
                     // Another app may have the microphone. Try again, but not constantly.
@@ -101,30 +111,44 @@ internal class Microphone(
             }
         }
 
-        /** False when it was closed or the microphone stopped working. */
+        /**
+         * Whether the user said the wake word, or only talked over JARVIS. Null
+         * when it was closed or the microphone stopped working.
+         */
         @SuppressLint("MissingPermission") // The service does not start without it.
-        private fun hearsWakeWord(): Boolean {
+        private fun hearsUser(): Boolean? {
             val model = wakeWord.value
             model.reset()
+            val interruption = if (anyVoice == true) Interruption() else null
             val recorder = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, WakeWord.SAMPLE_RATE,
+                // The one for calls, where Android removes what the phone itself plays.
+                if (anyVoice != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                else MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                WakeWord.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                 WakeWord.FRAME * 2 * BUFFERED_FRAMES,
             )
+            var echoCanceler: AcousticEchoCanceler? = null
             try {
                 synchronized(this) {
-                    if (!isOpen || recorder.state != AudioRecord.STATE_INITIALIZED) return false
+                    if (!isOpen || recorder.state != AudioRecord.STATE_INITIALIZED) return null
+                    if (anyVoice != null && AcousticEchoCanceler.isAvailable()) {
+                        echoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)
+                        echoCanceler?.enabled = true
+                    }
                     recorder.startRecording()
                     this.recorder = recorder
                 }
                 val frame = ShortArray(WakeWord.FRAME)
                 while (isOpen && recorder.read(frame, 0, frame.size) == frame.size) {
-                    if (model.score(frame) >= WakeWord.THRESHOLD) return isOpen
+                    if (model.score(frame) >= WakeWord.THRESHOLD) return true.takeIf { isOpen }
+                    if (interruption?.hears(frame) == true) return false.takeIf { isOpen }
                 }
-                return false
+                return null
             } catch (_: IllegalStateException) {
-                return false
+                return null
             } finally {
+                echoCanceler?.release()
                 synchronized(this) { this.recorder = null }
                 recorder.release()
             }
@@ -132,7 +156,10 @@ internal class Microphone(
     }
 
     /** One use of Android's own recognizer, which stops by itself when it gets quiet. */
-    private inner class Sentence(private val onHeard: (Heard) -> Unit) : RecognitionListener {
+    private inner class Sentence(
+        private val beep: Boolean,
+        private val onHeard: (Heard) -> Unit,
+    ) : RecognitionListener {
         private val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         private val giveUp = Runnable { finish(Heard.Nothing) }
         private var isOpen = true
@@ -202,6 +229,7 @@ internal class Microphone(
 
         /** A short beep: now you can speak. */
         override fun onReadyForSpeech(params: Bundle?) {
+            if (!beep) return
             val tone = try {
                 ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
             } catch (_: RuntimeException) {

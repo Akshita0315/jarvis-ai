@@ -151,6 +151,23 @@ void main() {
     });
   });
 
+  test('talk that was not meant for JARVIS gets no reply', () async {
+    device.followUp = true;
+    answers = [says('Not for me.'), says('Paris.')];
+    expect(await router.handle('did you feed the cat'), (text: '', ok: false));
+    expect(messages(0).last['content'], contains('without your name'));
+
+    // It is not remembered either.
+    expect((await router.handle('capital of france')).text, 'Paris.');
+    expect(messages(1), hasLength(2));
+
+    // After "Hey JARVIS" it always is meant for JARVIS.
+    device.followUp = false;
+    answers = [says('Not for me.')];
+    expect((await router.handle('who is this for')).text, 'Not for me.');
+    expect(messages(2).last['content'], isNot(contains('without your name')));
+  });
+
   group('inside an app', () {
     setUp(() {
       device.tools = ['open_app', 'read_screen', 'web_search', 'open_url'];
@@ -171,7 +188,7 @@ void main() {
       final spoken = SpokenCommands(device, router);
       device.words.add('what is the price of Tata Motors on grow');
       expect(
-        await spoken.handle('heard', device.words.single),
+        (await spoken.handle('heard', device.words.single)).text,
         'Tata Motors is at 1,352 rupees.',
       );
       expect(tools(0), ['open_app', 'read_screen']);

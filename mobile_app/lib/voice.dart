@@ -10,12 +10,12 @@ class SpokenCommands extends VoiceCommands {
   final CommandRouter _router;
 
   @override
-  Future<String> handle(String session, String words) async {
+  Future<SpokenReply> handle(String session, String words) async {
     final reply = await _router.run(
       session,
       words,
       onProgress: (sentence) => _device.say(session, sentence),
     );
-    return reply.text;
+    return SpokenReply(text: reply.text, ok: reply.ok);
   }
 }

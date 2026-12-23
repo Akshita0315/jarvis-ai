@@ -98,16 +98,16 @@ Android hands every new notification to an app with notification access. JARVIS 
 | Confirmation | Native screen, also read aloud while listening is on. Tap Confirm, or say "yes" plus the action ("yes, send"); a plain "yes" is not enough. 15 seconds from the end of the question; one action, one use | |
 | Locked phone | Tier 2 needs Android's own unlock first | |
 | Limits | 3 confirmed actions a minute. 3 failures in 5 minutes lock Tier 2 for 10 minutes, across restarts | |
-| Kill switch | Notification button, app button, typed "Jarvis stop", or "Hey JARVIS, stop". It also turns the microphone off. Turning it back on needs fingerprint or PIN | "Jarvis stop" without "Hey" needs a wake word model of its own |
+| Kill switch | Notification button, app button, typed "Jarvis stop", or "Hey JARVIS, stop". "Stop" alone, in a conversation without the wake word, only ends the conversation. It also turns the microphone off. Turning it back on needs fingerprint or PIN | "Jarvis stop" without "Hey" needs a wake word model of its own |
 | Codes and passwords | An action containing one is refused. They are removed from screens and notifications before anything else sees them | |
 | Protected apps | Never opened: payment, bank, wallet, password and authenticator apps, any app that opens UPI links (except WhatsApp), Settings, Play Store, JARVIS itself. Their screens and notifications are never read or used either | |
 | Activity log | Every action, tier, confirmation and result. On the phone only, not backed up, never the user's own words | |
 | Dry run | Runs every check and says what would happen | |
 | Crash | Open questions are dropped. An interrupted action is marked "unknown" and never repeated | |
-| Whose voice | Every command needs the wake word, and the microphone is off while JARVIS speaks | Optional voice matching. Until then, **anyone near the phone can give commands**, including a spoken yes while it is unlocked |
-| Sound from the phone | While media, a game or a call plays aloud, only media, volume, "what's playing" and stop commands work, and a yes must be tapped. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
+| Whose voice | A conversation starts with the wake word. For about 10 seconds after a reply, commands work without it; Safety can switch that off, and back on with a fingerprint or PIN. While JARVIS speaks, a voice can only make it stop, never give a command. Nothing can cut a question short | Optional voice matching. Until then, **anyone near the phone can give commands**, including a spoken yes while it is unlocked |
+| Sound from the phone | While media, a game or a call plays aloud, only media, volume, "what's playing" and stop commands work, a yes must be tapped, and JARVIS does not listen on after a reply. It does not during a call either. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
 | Raw audio | Kept in memory only; speech is recognized on the phone | Any cloud option must start switched off |
-| Network | The phone makes every request, over TLS. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. Words with a code or password are not sent. Contact numbers are never sent | |
+| Network | The phone makes every request, over TLS. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. In a conversation this includes what people nearby say in the seconds after a reply. Words with a code or password are not sent. Contact numbers are never sent | |
 
 ## Limits of this design
 

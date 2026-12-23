@@ -78,9 +78,11 @@ void main() {
     () async {
       final spoken = SpokenCommands(device, router);
       device.data = {'on': true};
-      expect(await spoken.handle('heard', 'torch on'), 'Flashlight on.');
+      final reply = await spoken.handle('heard', 'torch on');
+      expect((reply.text, reply.ok), ('Flashlight on.', true));
       expect(device.proposals.single.$1, 'heard');
-      expect(await spoken.handle('heard', 'write a poem'), notUnderstood);
+      final other = await spoken.handle('heard', 'write a poem');
+      expect((other.text, other.ok), (notUnderstood, false));
       // Beginning a session here would turn it into a typed command.
       expect(device.words, isEmpty);
     },

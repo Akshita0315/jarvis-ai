@@ -190,6 +190,7 @@ class SmartRequest {
     required this.tools,
     required this.apps,
     required this.locked,
+    required this.followUp,
     this.problem,
   });
 
@@ -202,6 +203,9 @@ class SmartRequest {
 
   bool locked;
 
+  /// Heard after a reply, without the wake word. It may be other people talking.
+  bool followUp;
+
   String? problem;
 
   List<Object?> _toList() {
@@ -210,6 +214,7 @@ class SmartRequest {
       tools,
       apps,
       locked,
+      followUp,
       problem,
     ];
   }
@@ -224,7 +229,8 @@ class SmartRequest {
       tools: (result[1]! as List<Object?>).cast<String>(),
       apps: (result[2]! as List<Object?>).cast<String>(),
       locked: result[3]! as bool,
-      problem: result[4] as String?,
+      followUp: result[4]! as bool,
+      problem: result[5] as String?,
     );
   }
 
@@ -237,7 +243,7 @@ class SmartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(problem, other.problem);
+    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(followUp, other.followUp) && _deepEquals(problem, other.problem);
   }
 
   @override
@@ -246,7 +252,59 @@ class SmartRequest {
 
   @override
   String toString() {
-    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, problem: $problem)';
+    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, followUp: $followUp, problem: $problem)';
+  }
+}
+
+/// [text] is spoken; empty if the command was not meant for JARVIS. After
+/// commands that are not [ok], JARVIS soon stops listening on.
+class SpokenReply {
+  SpokenReply({
+    required this.text,
+    required this.ok,
+  });
+
+  String text;
+
+  bool ok;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      text,
+      ok,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static SpokenReply decode(Object result) {
+    result as List<Object?>;
+    return SpokenReply(
+      text: result[0]! as String,
+      ok: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SpokenReply || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(text, other.text) && _deepEquals(ok, other.ok);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SpokenReply(text: $text, ok: $ok)';
   }
 }
 
@@ -270,6 +328,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is SmartRequest) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
+    }    else if (value is SpokenReply) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -288,6 +349,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return PolicyResult.decode(readValue(buffer)!);
       case 132:
         return SmartRequest.decode(readValue(buffer)!);
+      case 133:
+        return SpokenReply.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -577,8 +640,8 @@ abstract class VoiceCommands {
   static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
 
   /// Handles one spoken command and returns the reply to speak. [session] was
-  /// started by native code, because the user said the wake word.
-  Future<String> handle(String session, String words);
+  /// started by native code, after the user said the wake word, or right after a reply.
+  Future<SpokenReply> handle(String session, String words);
 
   static void setUp(VoiceCommands? api, {
     BinaryMessenger? binaryMessenger, 
@@ -598,7 +661,7 @@ abstract class VoiceCommands {
           final String arg_session = args[0]! as String;
           final String arg_words = args[1]! as String;
           try {
-            final String output = await api.handle(arg_session, arg_words);
+            final SpokenReply output = await api.handle(arg_session, arg_words);
             return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

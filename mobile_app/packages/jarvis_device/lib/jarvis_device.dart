@@ -8,4 +8,5 @@ export 'src/device_api.g.dart'
         PolicyStatus,
         SmartRequest,
         SpecialAccess,
+        SpokenReply,
         VoiceCommands;

@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.widget.Toast
 import com.jarvis.jarvis_device.Safety
+import com.jarvis.jarvis_device.SpokenReply
 import com.jarvis.jarvis_device.VoiceCommands
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import io.flutter.FlutterInjector
@@ -35,7 +36,11 @@ class ListeningService : Service() {
         }
         voice = Voice(this)
         brain = FlutterBrain(this, safety.engine)
-        safety.voice = VoiceLoop(safety.engine, microphone, voice, brain) { isPlayingAloud(this) }
+        safety.voice = VoiceLoop(
+            safety.engine, microphone, voice, brain,
+            isMediaPlaying = { isPlayingAloud(this) },
+            mayListenOn = { safety.store.keepsTalking && !isInCall(this) },
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -91,19 +96,19 @@ private class FlutterBrain(context: Context, private val policy: PolicyEngine) :
         flutter.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint(app, "voiceMain"))
     }
 
-    override fun handle(session: String, words: String, onReply: (String) -> Unit) {
+    override fun handle(session: String, words: String, onReply: (String, Boolean) -> Unit) {
         var isOpen = true
-        fun finish(reply: String) {
+        fun finish(reply: SpokenReply) {
             if (!isOpen) return
             isOpen = false
-            onReply(reply)
+            onReply(reply.text, reply.ok)
         }
         commands.handle(session, words) { finish(it.getOrDefault(FAILED)) }
 
         fun giveUpLater() {
             main.postDelayed(
                 {
-                    // The user may still be answering a question, or Claude thinking.
+                    // The user may still be answering a question, or the language model thinking.
                     if (isOpen) {
                         if (policy.isAsking || policy.isAlive(session)) giveUpLater()
                         else finish(FAILED)
@@ -121,7 +126,7 @@ private class FlutterBrain(context: Context, private val policy: PolicyEngine) :
     }
 
     private companion object {
-        const val FAILED = "Something went wrong."
+        val FAILED = SpokenReply("Something went wrong.", ok = false)
         const val CHECK_MS = 5_000L
     }
 }

@@ -58,7 +58,8 @@ flowchart TB
 - **Weather** comes from Open-Meteo, which gets the name of the place, and only after the engine allowed the call.
 - **The PC's `/chat` route** also uses NVIDIA, but has nothing to do with the phone.
 - **Dart keeps running in the background** through a Flutter engine owned by the microphone service (`voiceMain` in `lib/main.dart`), so routing logic is not written twice. Hearing, speaking and confirming are native, because Dart is not trusted with them.
-- **JARVIS takes turns:** the microphone is closed while it speaks, and every command needs the wake word. So it cannot hear itself, but it also cannot be interrupted by voice while speaking.
+- **Conversations (December 2026, the user's choice).** After a reply JARVIS listens on without the wake word. Two silent tries, about 10 seconds, end the conversation; so do failed commands and talk not meant for JARVIS, so that a television cannot keep it going. The language model is told that such words may be for someone else, and then stays silent.
+- **Interrupting only makes JARVIS stop and listen.** While it speaks, the microphone looks for the wake word and for a voice clearly louder than what is left of JARVIS's own (`Interruption.kt`), with Android's echo removal. Words are recognized only once it is quiet, so nothing it reads out can become a command. The price: words said over JARVIS are lost. Its level check needs about two seconds to learn and depends on the phone's echo removal; "Hey JARVIS" works sooner and anywhere, also while a command is running.
 
 - **The fast path only acts when it is sure.** Two requests in one sentence, an unclear time or an out-of-range number do not match, and go to the smart path instead. A bare "7" means the next 7 o'clock; the reply always says which time was set.
 
@@ -70,7 +71,8 @@ flowchart TB
 2. **Listen** for one sentence. The microphone is handed to Android's recognizer; a beep says when to speak.
 3. **Run**: start a voice session, let Dart match the words, and wait for the reply.
 4. **Ask**, only for Tier 2: read the action out, then listen for "yes, <action>".
-5. **Speak** the reply, then go back to waiting.
+5. **Speak** the reply, ready to be interrupted.
+6. **Listen on** for the next command. After about 10 seconds of silence, or "stop", go back to waiting.
 
 ## Data flow
 

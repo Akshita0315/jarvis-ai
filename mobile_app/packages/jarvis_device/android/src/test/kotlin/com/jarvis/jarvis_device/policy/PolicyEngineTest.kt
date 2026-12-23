@@ -329,6 +329,9 @@ class PolicyEngineTest {
         // The wake word is already gone from spoken commands: "Hey JARVIS, stop."
         assertNull(Bench().engine.beginCommand(Origin.VOICE, "Stop."))
         assertNotNull(Bench().engine.beginCommand(Origin.APP, "stop"))
+        val engine = Bench().engine
+        assertNotNull(engine.beginCommand(Origin.VOICE, "stop", isFollowUp = true))
+        assertNull(engine.beginCommand(Origin.VOICE, "Jarvis, stop", isFollowUp = true))
     }
 
     @Test fun `dry run asks and explains but does nothing`() {

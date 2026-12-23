@@ -142,7 +142,9 @@ class _HomePageState extends State<HomePage> {
             SwitchListTile(
               secondary: Icon(_listening ? Icons.mic : Icons.mic_off),
               title: const Text('Listen for "Hey JARVIS"'),
-              subtitle: const Text('Speech is understood on this phone'),
+              subtitle: const Text(
+                'Once is enough for a conversation. Say "stop" to end it',
+              ),
               value: _listening,
               onChanged: _stopped ? null : _setListening,
             ),

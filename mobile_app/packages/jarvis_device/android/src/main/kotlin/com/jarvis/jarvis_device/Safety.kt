@@ -172,6 +172,9 @@ private class PreferencesStore(context: Context) : SafetyStore {
     override var usesAppsFreely: Boolean
         get() = saved.getBoolean("uses_apps_freely", false)
         set(value) = save { putBoolean("uses_apps_freely", value) }
+    override var keepsTalking: Boolean
+        get() = saved.getBoolean("keeps_talking", true)
+        set(value) = save { putBoolean("keeps_talking", value) }
     override var limitHistory: String
         get() = saved.getString("limit_history", null).orEmpty()
         set(value) = save { putString("limit_history", value) }

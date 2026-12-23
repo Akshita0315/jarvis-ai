@@ -41,7 +41,8 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
     override fun forModel(session: String): SmartRequest {
         val request = safety.engine.forModel(session)
         return SmartRequest(
-            request.words, request.tools.toList(), request.apps, request.isLocked, request.problem,
+            request.words, request.tools.toList(), request.apps, request.isLocked,
+            request.isFollowUp, request.problem,
         )
     }
 

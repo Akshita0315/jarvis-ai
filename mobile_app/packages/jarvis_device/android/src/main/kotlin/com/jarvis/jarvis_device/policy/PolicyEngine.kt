@@ -18,6 +18,7 @@ internal class ModelRequest(
     val tools: Set<String> = emptySet(),
     val apps: List<String> = emptyList(),
     val isLocked: Boolean = true,
+    val isFollowUp: Boolean = false,
     val problem: String? = null,
 )
 
@@ -70,13 +71,15 @@ internal class PolicyEngine(
      */
     fun beginCommand(
         origin: Origin, words: String, mediaWasPlaying: Boolean = false,
+        isFollowUp: Boolean = false,
     ): String? {
         // The microphone hears "Hey JARVIS" first, so "stop" alone is left over.
-        if (STOP.matches(words) || origin == Origin.VOICE && STOP.matches("jarvis $words")) stop()
+        val saidName = origin == Origin.VOICE && !isFollowUp
+        if (STOP.matches(words) || saidName && STOP.matches("jarvis $words")) stop()
         if (store.stopped) return null
         sessions.values.removeAll { !it.isAlive(uptime()) }
         val session = CommandSession(
-            UUID.randomUUID().toString(), origin, words, uptime(), mediaWasPlaying,
+            UUID.randomUUID().toString(), origin, words, uptime(), mediaWasPlaying, isFollowUp,
         )
         sessions[session.id] = session
         return session.id
@@ -102,7 +105,9 @@ internal class PolicyEngine(
             else -> null
         }
         if (problem != null) return ModelRequest(problem = problem)
-        return ModelRequest(session!!.words, session.tools, apps.allowed(), isLocked())
+        return ModelRequest(
+            session!!.words, session.tools, apps.allowed(), isLocked(), session.isFollowUp,
+        )
     }
 
     /**

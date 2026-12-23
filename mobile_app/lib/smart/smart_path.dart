@@ -83,6 +83,7 @@ class SmartPath {
             'Phone: local time ${_now(now)}, '
             '${request.locked ? 'locked' : 'unlocked'}.\n'
             'Apps: ${request.apps.isEmpty ? 'none' : request.apps.join(', ')}.\n'
+            '${request.followUp ? '$followUpNote\n' : ''}'
             'Spoken command: ${request.words}',
       },
     ];
@@ -124,6 +125,9 @@ class SmartPath {
 
         if (answer.calls.isEmpty) {
           final text = answer.text;
+          if (request.followUp && notForMe.hasMatch(text)) {
+            return (text: '', ok: false);
+          }
           if (lookedUp && inventedNumber(text, known.toString()) != null) {
             if (hasChecked) {
               return (

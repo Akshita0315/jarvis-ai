@@ -42,6 +42,14 @@ Turn on **Listen for "Hey JARVIS"** in the app.
 - [ ] Talk or watch TV near it for an hour. Count false alarms.
 - [ ] "Hey JARVIS, open WhatsApp" from another app. If nothing opens, check "Display over other apps".
 - [ ] "Hey JARVIS" and then nothing: it goes back to waiting quietly.
+- [ ] "Hey JARVIS", "turn on the torch". After the reply and a beep, say only "turn it off". Then stay silent: after about 10 seconds a command without "Hey JARVIS" does nothing.
+- [ ] In a conversation say "stop" or "thank you": it says "Okay" and waits for its name. "Jarvis stop" turns it off completely.
+- [ ] Ask for something with a long answer, such as "tell me about the Taj Mahal". After three seconds, talk over it in a normal voice: it goes quiet, beeps and listens. Try again with "Hey JARVIS", and at high and low volume.
+- [ ] Let it read five long answers without saying anything: it never interrupts itself. If it does, note the volume.
+- [ ] (C) While it looks up a price, say "Hey JARVIS": it drops that and listens.
+- [ ] (C) After a reply, talk to someone else: it says nothing.
+- [ ] Call someone by voice: nothing you say in the call is taken as a command.
+- [ ] In Safety, choose "Always need Hey JARVIS": it stops listening on. Turning it back needs your fingerprint or PIN.
 - [ ] Play music on the speaker: "pause" works and pauses it, "turn on the torch" is refused.
 - [ ] In Safety, practise a confirmation. Say "yes": nothing happens. Say "yes, send": confirmed. Repeat with "no", with a tap, and while saying nothing for 15 seconds.
 - [ ] "Hey JARVIS", "stop": the notification says stopped and Android's microphone sign disappears.

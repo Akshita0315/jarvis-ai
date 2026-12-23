@@ -287,6 +287,8 @@ data class SmartRequest (
   /** The names of the apps the user allowed. */
   val apps: List<String>,
   val locked: Boolean,
+  /** Heard after a reply, without the wake word. It may be other people talking. */
+  val followUp: Boolean,
   val problem: String? = null
 )
  {
@@ -296,8 +298,9 @@ data class SmartRequest (
       val tools = pigeonVar_list[1] as List<String>
       val apps = pigeonVar_list[2] as List<String>
       val locked = pigeonVar_list[3] as Boolean
-      val problem = pigeonVar_list[4] as String?
-      return SmartRequest(words, tools, apps, locked, problem)
+      val followUp = pigeonVar_list[4] as Boolean
+      val problem = pigeonVar_list[5] as String?
+      return SmartRequest(words, tools, apps, locked, followUp, problem)
     }
   }
   fun toList(): List<Any?> {
@@ -306,6 +309,7 @@ data class SmartRequest (
       tools,
       apps,
       locked,
+      followUp,
       problem,
     )
   }
@@ -317,7 +321,7 @@ data class SmartRequest (
       return true
     }
     val other = other as SmartRequest
-    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
+    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.followUp, other.followUp) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
   }
 
   override fun hashCode(): Int {
@@ -326,11 +330,58 @@ data class SmartRequest (
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.tools)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.apps)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.locked)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.followUp)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.problem)
     return result
   }
   override fun toString(): String {
-    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, problem=$problem)"
+    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, followUp=$followUp, problem=$problem)"
+  }
+}
+
+/**
+ * [text] is spoken; empty if the command was not meant for JARVIS. After
+ * commands that are not [ok], JARVIS soon stops listening on.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SpokenReply (
+  val text: String,
+  val ok: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SpokenReply {
+      val text = pigeonVar_list[0] as String
+      val ok = pigeonVar_list[1] as Boolean
+      return SpokenReply(text, ok)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      text,
+      ok,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SpokenReply
+    return DeviceApiPigeonUtils.deepEquals(this.text, other.text) && DeviceApiPigeonUtils.deepEquals(this.ok, other.ok)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.text)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.ok)
+    return result
+  }
+  override fun toString(): String {
+    return "SpokenReply(text=$text, ok=$ok)"
   }
 }
 private open class DeviceApiPigeonCodec : StandardMessageCodec() {
@@ -356,6 +407,11 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
           SmartRequest.fromList(it)
         }
       }
+      133.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SpokenReply.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -375,6 +431,10 @@ private open class DeviceApiPigeonCodec : StandardMessageCodec() {
       }
       is SmartRequest -> {
         stream.write(132)
+        writeValue(stream, value.toList())
+      }
+      is SpokenReply -> {
+        stream.write(133)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -689,9 +749,9 @@ class VoiceCommands(private val binaryMessenger: BinaryMessenger, private val me
   }
   /**
    * Handles one spoken command and returns the reply to speak. [session] was
-   * started by native code, because the user said the wake word.
+   * started by native code, after the user said the wake word, or right after a reply.
    */
-  fun handle(sessionArg: String, wordsArg: String, callback: (Result<String>) -> Unit)
+  fun handle(sessionArg: String, wordsArg: String, callback: (Result<SpokenReply>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
     val channelName = "dev.flutter.pigeon.jarvis_device.VoiceCommands.handle$separatedMessageChannelSuffix"
@@ -703,7 +763,7 @@ class VoiceCommands(private val binaryMessenger: BinaryMessenger, private val me
         } else if (it[0] == null) {
           callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
         } else {
-          val output = it[0] as String
+          val output = it[0] as SpokenReply
           callback(Result.success(output))
         }
       } else {

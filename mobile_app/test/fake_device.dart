@@ -15,6 +15,7 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   String? problem;
   String? aiKey;
   var locked = false;
+  var followUp = false;
   List<String> tools = ['get_device_status', 'send_sms'];
 
   List<String> apps = ['Groww', 'WhatsApp'];
@@ -73,6 +74,7 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
     tools: tools,
     apps: apps,
     locked: locked,
+    followUp: followUp,
     problem: problem,
   );
   @override

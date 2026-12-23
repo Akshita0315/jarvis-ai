@@ -9,6 +9,7 @@ internal class FakeStore : SafetyStore {
     override var allowedApps = setOf("com.whatsapp")
     override var limitHistory = ""
     override var usesAppsFreely = false
+    override var keepsTalking = true
 }
 
 internal class FakeLog : ActivityLog {

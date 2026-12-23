@@ -23,6 +23,7 @@ internal class Voice(context: Context) : Mouth {
     private var isReady: Boolean? = null
     private var utterance = 0
     private var text = ""
+    private var onStarted: () -> Unit = {}
     private var onDone: (() -> Unit)? = null
     private val giveUp = Runnable { finished(utterance) }
     private val speech: TextToSpeech = TextToSpeech(context) { status ->
@@ -36,7 +37,9 @@ internal class Voice(context: Context) : Mouth {
             speech.setAudioAttributes(ASSISTANT)
             speech.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
-                    override fun onStart(id: String) = Unit
+                    override fun onStart(id: String) {
+                        main.post { if (id.toInt() == utterance) onStarted() }
+                    }
                     override fun onDone(id: String) = ended(id)
                     @Deprecated("Replaced in Android, but still abstract")
                     override fun onError(id: String) = ended(id)
@@ -53,9 +56,10 @@ internal class Voice(context: Context) : Mouth {
         if (onDone != null) start()
     }
 
-    override fun speak(text: String, onDone: () -> Unit) {
+    override fun speak(text: String, onStarted: () -> Unit, onDone: () -> Unit) {
         silence()
         this.text = text
+        this.onStarted = onStarted
         this.onDone = onDone
         if (isReady != null) start()
         // Speech that never reports back must not leave JARVIS deaf.
@@ -82,8 +86,14 @@ internal class Voice(context: Context) : Mouth {
         done?.invoke()
     }
 
+    override fun hush(onQuiet: () -> Unit) {
+        silence()
+        main.postDelayed(onQuiet, ECHO_MS)
+    }
+
     override fun silence() {
         utterance++
+        onStarted = {}
         onDone = null
         main.removeCallbacks(giveUp)
         if (isReady == true) speech.stop()
@@ -115,6 +125,10 @@ internal class AudioFocus(context: Context, gain: Int) {
         audio.abandonAudioFocusRequest(request)
     }
 }
+
+/** Whether a call is ringing or going on, in any app. */
+internal fun isInCall(context: Context) =
+    context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
 
 /**
  * Whether media, a game or a call is coming out of a speaker, where its words

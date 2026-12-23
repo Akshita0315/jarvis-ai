@@ -41,6 +41,7 @@ class SmartRequest {
     required this.tools,
     required this.apps,
     required this.locked,
+    required this.followUp,
     this.problem,
   });
 
@@ -50,7 +51,19 @@ class SmartRequest {
   /// The names of the apps the user allowed.
   List<String> apps;
   bool locked;
+
+  /// Heard after a reply, without the wake word. It may be other people talking.
+  bool followUp;
   String? problem;
+}
+
+/// [text] is spoken; empty if the command was not meant for JARVIS. After
+/// commands that are not [ok], JARVIS soon stops listening on.
+class SpokenReply {
+  SpokenReply({required this.text, required this.ok});
+
+  String text;
+  bool ok;
 }
 
 /// Access that the user turns on in Android's settings, not in a prompt.
@@ -105,7 +118,7 @@ abstract class JarvisDeviceApi {
 @FlutterApi()
 abstract class VoiceCommands {
   /// Handles one spoken command and returns the reply to speak. [session] was
-  /// started by native code, because the user said the wake word.
+  /// started by native code, after the user said the wake word, or right after a reply.
   @asyncCallback
-  String handle(String session, String words);
+  SpokenReply handle(String session, String words);
 }

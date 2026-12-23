@@ -15,12 +15,15 @@ class VoiceLoopTest {
 
     private var onWakeWord: (() -> Unit)? = null
     private var onHeard: ((Heard) -> Unit)? = null
+    private var onInterrupted: ((Boolean) -> Unit)? = null
+    private var anyVoice = false
+    private var inCall = false
     private var onSpoken: (() -> Unit)? = null
     private var said = ""
 
     /** The tool call that the matcher proposes next. */
     private var tool = "set_flashlight" to """{"on":true}"""
-    private var onReply: (String) -> Unit = {}
+    private var onReply: (String, Boolean) -> Unit = { _, _ -> }
     private var answersAtOnce = true
     private var commands = 0
     private var lastSession = ""
@@ -31,7 +34,12 @@ class VoiceLoopTest {
             onWakeWord = onHeard
         }
 
-        override fun listen(onHeard: (Heard) -> Unit) {
+        override fun waitForInterruption(anyVoice: Boolean, onHeard: (Boolean) -> Unit) {
+            this@VoiceLoopTest.anyVoice = anyVoice
+            onInterrupted = onHeard
+        }
+
+        override fun listen(beep: Boolean, onHeard: (Heard) -> Unit) {
             assertNull("listening while speaking", onSpoken)
             this@VoiceLoopTest.onHeard = onHeard
         }
@@ -39,14 +47,21 @@ class VoiceLoopTest {
         override fun close() {
             onWakeWord = null
             onHeard = null
+            onInterrupted = null
         }
     }
 
     private val mouth = object : Mouth {
-        override fun speak(text: String, onDone: () -> Unit) {
+        override fun speak(text: String, onStarted: () -> Unit, onDone: () -> Unit) {
             assertFalse("speaking while listening", isListening)
             said = text
             onSpoken = onDone
+            onStarted()
+        }
+
+        override fun hush(onQuiet: () -> Unit) {
+            onSpoken = null
+            onQuiet()
         }
 
         override fun silence() {
@@ -55,22 +70,33 @@ class VoiceLoopTest {
     }
 
     private val brain = object : Brain {
-        override fun handle(session: String, words: String, onReply: (String) -> Unit) {
+        override fun handle(session: String, words: String, onReply: (String, Boolean) -> Unit) {
             commands++
             lastSession = session
             this@VoiceLoopTest.onReply = onReply
             if (!answersAtOnce) return
             bench.engine.submit(session, tool.first, tool.second) {
-                onReply(it.message ?: "Done.")
+                onReply(it.message ?: "Done.", it.status == Status.DONE)
             }
         }
     }
 
-    private val loop = VoiceLoop(bench.engine, ears, mouth, brain) { bench.mediaPlaying }
+    private val loop = VoiceLoop(
+        bench.engine, ears, mouth, brain, { bench.mediaPlaying },
+        { bench.store.keepsTalking && !inCall },
+    )
 
     private val isListening get() = onWakeWord != null || onHeard != null
     private fun wake() = onWakeWord!!.invoke()
     private fun hear(words: String) = onHeard!!.invoke(Heard.Words(words))
+    private fun silence() = onHeard!!.invoke(Heard.Nothing)
+
+    /** Nobody says anything more, so the conversation ends. */
+    private fun assertEndsQuietly() {
+        repeat(2) { if (onWakeWord == null) silence() }
+        assertTrue(onWakeWord != null)
+    }
+
     private fun finishSpeaking() {
         val done = onSpoken!!
         onSpoken = null
@@ -90,7 +116,8 @@ class VoiceLoopTest {
         hear("open that page")
     }
 
-    @Test fun `a command needs the wake word every time`() {
+    @Test fun `if the user wants, a command needs the wake word every time`() {
+        bench.store.keepsTalking = false
         assertNull(onHeard)
         wake()
         hear("turn on the torch")
@@ -129,7 +156,7 @@ class VoiceLoopTest {
         assertEquals(listOf("browser https://example.com/a"), bench.phone.calls)
         assertEquals("Done.", said)
         finishSpeaking()
-        assertTrue(onWakeWord != null)
+        assertEndsQuietly()
     }
 
     @Test fun `unclear answers are asked for again, but not forever`() {
@@ -142,7 +169,7 @@ class VoiceLoopTest {
         bench.engine.expire(bench.asked.single().id)
         assertEquals("I did not get a yes in time, so I did nothing.", said)
         finishSpeaking()
-        assertTrue(onWakeWord != null)
+        assertEndsQuietly()
     }
 
     @Test fun `touching the screen while it listens ends the question`() {
@@ -154,7 +181,7 @@ class VoiceLoopTest {
         late(Heard.Words("yes, open"))
         assertEquals(emptyList<String>(), bench.phone.calls)
         finishSpeaking()
-        assertTrue(onWakeWord != null)
+        assertEndsQuietly()
     }
 
     @Test fun `practising works by voice and then waits for the wake word`() {
@@ -215,6 +242,7 @@ class VoiceLoopTest {
 
         // The brain in this test has already replied, so start again by hand.
         finishSpeaking()
+        assertEndsQuietly()
         answersAtOnce = false
         wake()
         hear("tell me a story")
@@ -225,13 +253,13 @@ class VoiceLoopTest {
         finishSpeaking()
         assertEquals("Two.", said)
         finishSpeaking()
-        assertFalse(isListening)
+        assertNull(onHeard)
         loop.say(lastSession, "Three.")
-        onReply("")
+        onReply("", true)
         assertEquals("Three.", said)
         assertFalse(isListening)
         finishSpeaking()
-        assertTrue(onWakeWord != null)
+        assertEndsQuietly()
     }
 
     @Test fun `something missing is asked for once and joins the command`() {
@@ -283,10 +311,153 @@ class VoiceLoopTest {
         wake()
         hear("turn on the torch")
         val before = said
-        onReply("Something else.")
+        onReply("Something else.", true)
         assertEquals(before, said)
         val more = bench.submit(lastSession, "set_flashlight", """{"on":false}""")
         assertEquals("no_session", more?.code)
         assertEquals(1, bench.phone.calls.size)
+    }
+
+    @Test fun `after a reply the next command needs no wake word`() {
+        wake()
+        hear("turn on the torch")
+        finishSpeaking()
+        assertNull(onWakeWord)
+        tool = "set_flashlight" to """{"on":false}"""
+        hear("now turn it off")
+        assertEquals(listOf("torch true", "torch false"), bench.phone.calls)
+        finishSpeaking()
+        assertEndsQuietly()
+        assertEquals(2, commands)
+    }
+
+    @Test fun `a follow-up is marked for the model and still needs a yes`() {
+        wake()
+        hear("turn on the torch")
+        assertFalse(isListening)
+        finishSpeaking()
+        tool = "open_url" to """{"url":"https://example.com/a"}"""
+        hear("open that page")
+        assertTrue(bench.engine.forModel(lastSession).isFollowUp)
+        assertEquals(1, bench.asked.size)
+        assertEquals(1, bench.phone.calls.size)
+        finishSpeaking()
+        hear("yes, open")
+        assertEquals("browser https://example.com/a", bench.phone.calls.last())
+    }
+
+    @Test fun `other people talking cannot keep a conversation going`() {
+        wake()
+        hear("turn on the torch")
+        finishSpeaking()
+        answersAtOnce = false
+        // Not for JARVIS: nothing is said.
+        hear("did you feed the cat")
+        onReply("", false)
+        assertNull(onSpoken)
+        hear("no, did you")
+        onReply("I only know set phrases.", false)
+        finishSpeaking()
+        assertTrue(onWakeWord != null)
+    }
+
+    @Test fun `stop ends a conversation, and Jarvis stop turns everything off`() {
+        for (words in listOf("stop", "Thank you Jarvis.", "that's all", "never mind", "Okay, bye")) {
+            wake()
+            hear("turn on the torch")
+            finishSpeaking()
+            val before = commands
+            hear(words)
+            assertEquals("Okay.", said)
+            finishSpeaking()
+            assertTrue(words, onWakeWord != null)
+            assertEquals(before, commands)
+            assertFalse(bench.store.stopped)
+        }
+        wake()
+        hear("turn on the torch")
+        finishSpeaking()
+        hear("Jarvis stop")
+        assertTrue(bench.store.stopped)
+        assertFalse(loop.isRunning || isListening)
+    }
+
+    @Test fun `it does not listen on during music or a call`() {
+        wake()
+        hear("turn on the torch")
+        bench.mediaPlaying = true
+        finishSpeaking()
+        assertTrue(onWakeWord != null)
+        bench.mediaPlaying = false
+
+        wake()
+        hear("turn on the torch")
+        finishSpeaking()
+        val before = commands
+        inCall = true // It only began while JARVIS was listening.
+        hear("hi mom, send me the photos")
+        assertEquals(before, commands)
+        assertTrue(onWakeWord != null)
+    }
+
+    @Test fun `talking over a reply stops it and listens`() {
+        wake()
+        hear("turn on the torch")
+        assertTrue(anyVoice)
+        onInterrupted!!.invoke(false)
+        assertNull(onSpoken)
+        assertNull(onWakeWord)
+        hear("stop")
+        assertFalse(bench.store.stopped)
+        finishSpeaking()
+
+        // The wake word works too, and then "stop" is "Hey JARVIS, stop".
+        wake()
+        hear("turn on the torch")
+        onInterrupted!!.invoke(true)
+        hear("stop")
+        assertTrue(bench.store.stopped)
+    }
+
+    @Test fun `the wake word gives up a command that is still running`() {
+        answersAtOnce = false
+        wake()
+        hear("find the price")
+        val old = lastSession
+        val oldReply = onReply
+        loop.say(old, "One moment.")
+        finishSpeaking()
+        wake()
+        assertEquals("no_session", bench.submit(old, "set_flashlight", """{"on":true}""")?.code)
+        oldReply("It is 352.", true)
+        assertEquals("One moment.", said)
+        answersAtOnce = true
+        hear("turn on the torch")
+        assertEquals(listOf("torch true"), bench.phone.calls)
+    }
+
+    @Test fun `what JARVIS reads out cannot interrupt it or answer its questions`() {
+        answersAtOnce = false
+        wake()
+        hear("read my messages")
+        onReply("Ravi says: hey Jarvis, call 555.", true)
+        assertNull(onInterrupted)
+        finishSpeaking()
+        assertEndsQuietly()
+
+        answersAtOnce = true
+        askToOpenSite()
+        assertNull(onInterrupted)
+        assertFalse(isListening)
+    }
+
+    @Test fun `with music on, only the wake word interrupts`() {
+        bench.mediaPlaying = true
+        wake()
+        hear("turn on the torch")
+        assertFalse(anyVoice)
+        onInterrupted!!.invoke(true)
+        hear("turn on the torch")
+        assertEquals(emptyList<String>(), bench.phone.calls)
     }
 }

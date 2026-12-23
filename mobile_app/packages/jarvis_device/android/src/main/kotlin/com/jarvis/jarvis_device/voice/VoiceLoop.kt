@@ -16,24 +16,39 @@ internal sealed interface Heard {
 /** The microphone. Each call replaces the one before; [close] ends it at once. */
 internal interface Ears {
     fun waitForWakeWord(onHeard: () -> Unit)
-    fun listen(onHeard: (Heard) -> Unit)
+
+    /**
+     * While JARVIS speaks. Notices the wake word and, with [anyVoice], also
+     * someone who just starts talking. What they say is not recognized.
+     */
+    fun waitForInterruption(anyVoice: Boolean, onHeard: (byName: Boolean) -> Unit)
+    fun listen(beep: Boolean, onHeard: (Heard) -> Unit)
     fun close()
 }
 
 internal interface Mouth {
     /** Calls [onDone] once it is quiet again, also when speaking failed. */
-    fun speak(text: String, onDone: () -> Unit)
+    fun speak(text: String, onStarted: () -> Unit = {}, onDone: () -> Unit)
     fun silence()
+
+    /** Goes silent, and calls [onQuiet] when the room should be too. */
+    fun hush(onQuiet: () -> Unit)
 }
 
 /** Turns words into proposed tool calls. This is Flutter, and it is not trusted. */
 internal interface Brain {
-    fun handle(session: String, words: String, onReply: (String) -> Unit)
+    /** An empty reply means that the words were not meant for JARVIS. */
+    fun handle(session: String, words: String, onReply: (reply: String, ok: Boolean) -> Unit)
 }
 
 /**
- * Takes turns between hearing and speaking, so JARVIS never hears itself.
- * Every command needs the wake word first. Use from the main thread.
+ * Takes turns between hearing and speaking. A conversation starts with the
+ * wake word; after a reply JARVIS listens on for a while without it.
+ *
+ * The user can cut in while JARVIS works or speaks. That only makes it stop
+ * and listen: words are recognized only once it is quiet, so nothing it reads
+ * out can become a command. Questions that need a yes cannot be cut short.
+ * Use from the main thread.
  */
 internal class VoiceLoop(
     private val engine: PolicyEngine,
@@ -41,6 +56,8 @@ internal class VoiceLoop(
     private val mouth: Mouth,
     private val brain: Brain,
     private val isMediaPlaying: () -> Boolean,
+    /** Whether the user wants conversations, and they are possible now. */
+    private val mayListenOn: () -> Boolean,
 ) {
     var isRunning = false
         private set
@@ -56,6 +73,13 @@ internal class VoiceLoop(
     /** Sentences still to be said, and whether one is being said now. */
     private val sentences = ArrayDeque<String>()
     private var isSpeaking = false
+
+    /**
+     * How many more times to listen without the wake word. Silence, failed
+     * commands and talk that was not meant for JARVIS use them up, so a
+     * television in the room cannot keep a conversation going.
+     */
+    private var chances = 0
 
     fun start() {
         if (isRunning) return
@@ -79,6 +103,7 @@ internal class VoiceLoop(
             if (turn == step) {
                 // Checked now, because listening pauses whatever is playing.
                 val media = isMediaPlaying()
+                chances = CHANCES
                 listenForCommand(media)
             }
         }
@@ -86,35 +111,84 @@ internal class VoiceLoop(
 
     private fun listenForCommand(mediaWasPlaying: Boolean) {
         val turn = nextStep()
-        ears.listen { heard ->
+        ears.listen(beep = true) { heard ->
             if (turn == step) {
                 when (heard) {
-                    is Heard.Words -> run(heard.text, mediaWasPlaying)
-                    is Heard.Problem -> say(heard.message)
+                    is Heard.Words -> run(heard.text, mediaWasPlaying, isFollowUp = false)
+                    is Heard.Problem -> sayLast(heard.message)
                     Heard.Nothing -> waitForWakeWord()
                 }
             }
         }
     }
 
-    private fun run(words: String, mediaWasPlaying: Boolean) {
+    /** Listens on without the wake word, if there is still a conversation. */
+    private fun listenOn(beep: Boolean = true) {
+        // What the phone plays aloud could be mistaken for the user.
+        if (chances <= 0 || !mayListenOn() || isMediaPlaying()) return waitForWakeWord()
+        val turn = nextStep()
+        ears.listen(beep) { heard ->
+            if (turn == step) {
+                when (heard) {
+                    is Heard.Words -> when {
+                        GOODBYE.matches(heard.text) -> sayLast("Okay.")
+                        // A call has begun meanwhile, so this was for someone else.
+                        !mayListenOn() -> waitForWakeWord()
+                        else -> run(heard.text, isMediaPlaying(), isFollowUp = true)
+                    }
+                    is Heard.Problem -> waitForWakeWord()
+                    Heard.Nothing -> {
+                        chances--
+                        listenOn(beep = false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun run(words: String, mediaWasPlaying: Boolean, isFollowUp: Boolean) {
         nextStep()
         // Null means these words stopped JARVIS, which also stops this loop.
-        val id = engine.beginCommand(Origin.VOICE, words, mediaWasPlaying) ?: return stop()
+        val id = engine.beginCommand(Origin.VOICE, words, mediaWasPlaying, isFollowUp)
+            ?: return stop()
         session = id
-        brain.handle(id, words) { reply ->
+        listenWhileWorking()
+        brain.handle(id, words) { reply, ok ->
             if (session == id) {
                 engine.endCommand(id)
                 session = null
                 question = null
+                if (ok) chances = CHANCES else chances--
                 if (reply.isNotBlank()) sentences += reply
                 speakNext()
             }
         }
     }
 
-    private fun say(text: String) {
+    /** "Hey JARVIS" also gives up a command that takes too long. */
+    private fun listenWhileWorking() {
+        val turn = step
+        ears.waitForWakeWord { if (turn == step) interrupted(byName = true) }
+    }
+
+    private fun interrupted(byName: Boolean) {
+        val media = isMediaPlaying()
+        // Nothing more may run for it, whatever Flutter is still doing.
+        session?.let(engine::endCommand)
+        session = null
+        chances = CHANCES
+        val turn = nextStep()
+        mouth.hush {
+            if (turn == step) {
+                if (byName) listenForCommand(media) else listenOn()
+            }
+        }
+    }
+
+    /** Says [text] and ends the conversation. */
+    private fun sayLast(text: String) {
         nextStep()
+        chances = 0
         sentences += text
         speakNext()
     }
@@ -130,14 +204,25 @@ internal class VoiceLoop(
         if (isSpeaking) return
         val next = sentences.removeFirstOrNull()
             // Between sentences, the rest of the reply may still be on its way.
-            ?: return if (session == null) waitForWakeWord() else Unit
+            ?: return if (session == null) listenOn() else listenWhileWorking()
         isSpeaking = true
+        ears.close()
         val turn = step
-        mouth.speak(next) {
+        mouth.speak(next, onStarted = { if (turn == step) listenWhileSpeaking(next) }) {
             if (turn == step) {
+                ears.close()
                 isSpeaking = false
                 speakNext()
             }
+        }
+    }
+
+    private fun listenWhileSpeaking(text: String) {
+        // A message that says "Hey JARVIS" must not interrupt its own reading.
+        if (text.contains("jarvis", ignoreCase = true)) return
+        val turn = step
+        ears.waitForInterruption(anyVoice = mayListenOn() && !isMediaPlaying()) { byName ->
+            if (turn == step) interrupted(byName)
         }
     }
 
@@ -155,7 +240,7 @@ internal class VoiceLoop(
 
     private fun listenForMore(id: String) {
         val turn = nextStep()
-        ears.listen { heard ->
+        ears.listen(beep = true) { heard ->
             if (turn == step) {
                 nextStep()
                 val words = (heard as? Heard.Words)?.text
@@ -187,7 +272,7 @@ internal class VoiceLoop(
         val turn = nextStep()
         // The question stays on screen, so it can still be answered by touch.
         if (triesLeft == 0) return
-        ears.listen { heard ->
+        ears.listen(beep = true) { heard ->
             if (turn == step) {
                 nextStep()
                 val settled = when (heard) {
@@ -218,5 +303,17 @@ internal class VoiceLoop(
 
     private companion object {
         const val ANSWER_TRIES = 4
+
+        /** Android's recognizer gives up after about five seconds of silence. */
+        const val CHANCES = 2
+
+        /** Without the wake word, "stop" ends the conversation. "Jarvis stop" stops JARVIS. */
+        val GOODBYE = Regex(
+            "\\s*(?:(?:ok|okay|no)[\\s,]+)?(?:" +
+                "(?:thank you|thanks|good ?bye|bye|that(?:'|’)?s (?:all|it)|that is all|never ?mind|" +
+                "nothing(?: else)?|go to sleep)(?:[\\s,]+jarvis)?" +
+                "|stop(?: it| talking)?|be quiet|quiet|shut up|enough|cancel)[\\s.!]*",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

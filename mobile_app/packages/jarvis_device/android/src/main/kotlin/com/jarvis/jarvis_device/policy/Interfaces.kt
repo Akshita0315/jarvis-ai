@@ -12,6 +12,9 @@ internal interface SafetyStore {
     /** Whether ordinary taps and searches in those apps need no yes. */
     var usesAppsFreely: Boolean
 
+    /** Whether JARVIS listens on after a reply, without its name being said again. */
+    var keepsTalking: Boolean
+
     /** [ConfirmedActionLimit]'s history, in its own format. */
     var limitHistory: String
 }
