@@ -24,6 +24,11 @@ internal class ActionRunner(
         else -> done(runCatching { runNow(action, session) })
     }
 
+    val isScrolling get() = screen.isScrolling
+
+    /** Whether it was scrolling. */
+    fun stopScrolling() = screen.stopScrolling()
+
     private fun runNow(action: Action, session: CommandSession): Map<String, Any?> = when (action) {
         is SetFlashlight -> {
             phone.setFlashlight(action.on)
@@ -46,6 +51,8 @@ internal class ActionRunner(
             mapOf("on" to action.on)
         }
         is MediaControl -> {
+            // "Stop it" and "pause" mean the scrolling as well.
+            if (action.key == MediaKey.STOP || action.key == MediaKey.PAUSE) screen.stopScrolling()
             phone.press(action.key)
             mapOf("action" to action.key.name.lowercase())
         }

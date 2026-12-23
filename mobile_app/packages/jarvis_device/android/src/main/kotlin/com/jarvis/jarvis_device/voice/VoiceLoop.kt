@@ -105,12 +105,15 @@ internal class VoiceLoop(
                 // Checked now, because listening pauses whatever is playing.
                 val media = isMediaPlaying()
                 chances = CHANCES
-                listenForCommand(media)
+                // Its name is enough to end that, because "stop" is hard to hear
+                // while a video plays.
+                listenForCommand(media, hasStopped = engine.stopScrolling())
             }
         }
     }
 
-    private fun listenForCommand(mediaWasPlaying: Boolean) {
+    /** With [hasStopped], the name has just ended the scrolling, so "stop" means only that. */
+    private fun listenForCommand(mediaWasPlaying: Boolean, hasStopped: Boolean = false) {
         val turn = nextStep()
         ears.listen(beep = true) { heard ->
             if (turn == step) {
@@ -118,9 +121,14 @@ internal class VoiceLoop(
                     is Heard.Words -> when (heard.speaker) {
                         // Others are ignored without a word.
                         Speaker.OTHER -> waitForWakeWord()
-                        Speaker.UNSURE -> askAgain { listenForCommand(mediaWasPlaying) }
+                        Speaker.UNSURE -> askAgain { listenForCommand(mediaWasPlaying, hasStopped) }
                         // "Stop" is not among these: after the wake word it turns JARVIS off.
-                        else -> if (CLOSE.matches(heard.text)) sayLast("Okay.") else run(heard.text, mediaWasPlaying, isFollowUp = false)
+                        else -> {
+                            val isOver = CLOSE.matches(heard.text) ||
+                                hasStopped && GOODBYE.matches(heard.text)
+                            if (isOver) sayLast("Okay.")
+                            else run(heard.text, mediaWasPlaying, isFollowUp = false)
+                        }
                     }
                     is Heard.Problem -> sayLast(heard.message)
                     Heard.Nothing -> waitForWakeWord()
@@ -143,7 +151,10 @@ internal class VoiceLoop(
                             listenOn(beep = false)
                         }
                         heard.speaker == Speaker.UNSURE -> askAgain { listenOn() }
-                        GOODBYE.matches(heard.text) || CLOSE.matches(heard.text) -> sayLast("Okay.")
+                        GOODBYE.matches(heard.text) || CLOSE.matches(heard.text) -> {
+                            engine.stopScrolling()
+                            sayLast("Okay.")
+                        }
                         // A call has begun meanwhile, so this was for someone else.
                         !mayListenOn() -> waitForWakeWord()
                         else -> run(heard.text, isMediaPlaying(), isFollowUp = true)
@@ -194,6 +205,7 @@ internal class VoiceLoop(
 
     private fun interrupted(byName: Boolean) {
         val media = isMediaPlaying()
+        val hasStopped = byName && engine.stopScrolling()
         // Nothing more may run for it, whatever Flutter is still doing.
         session?.let(engine::endCommand)
         session = null
@@ -202,7 +214,7 @@ internal class VoiceLoop(
         answered(null)
         mouth.hush {
             if (turn == step) {
-                if (byName) listenForCommand(media) else listenOn()
+                if (byName) listenForCommand(media, hasStopped) else listenOn()
             }
         }
     }

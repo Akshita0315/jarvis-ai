@@ -241,8 +241,11 @@ def listen_for_wake_word():
 # AUTOMATIC SPEECH DETECTION
 # --------------------------------------------------
 
-def record():
-    """Record until silence. None when nobody spoke."""
+def record(is_over=lambda: False):
+    """Record until silence. None when nobody spoke.
+
+    Raises Interrupted as soon as is_over() is true.
+    """
 
     global ROOM_NOISE
 
@@ -322,6 +325,9 @@ def record():
 
         # Record until silence or maximum duration.
         while len(audio_frames) < MAX_FRAMES:
+
+            if is_over():
+                raise speaking.Interrupted
 
             audio, overflowed = stream.read(
                 FRAME_SAMPLES
@@ -432,14 +438,21 @@ def is_yes_to_pending(command):
     )
 
 
-def hear():
-    """Listens once. Returns the user's words and how their voice scored."""
+def hear(phone_scrolls=False):
+    """Listens once. Returns the user's words and how their voice scored.
+
+    While the phone scrolls, its videos may drown out a "stop". So its name is
+    enough to stop it, and so is a voice that is only perhaps the user's:
+    stopping does no harm.
+    """
 
     print("\nListening for your command...")
 
+    watch = speaking.NameWatch(new_name_score) if phone_scrolls else None
+
     try:
 
-        recorded_audio = record()
+        recorded_audio = record(watch.heard) if watch else record()
 
         if recorded_audio is None:
             return None
@@ -447,6 +460,15 @@ def hear():
         # Before recognition, so that the speech of other people is
         # not sent to Google.
         result = VOICE_CHECK and VOICE_CHECK.score(recorded_audio)
+
+        if (
+            phone_scrolls and VOICE_CHECK
+            and VOICE_CHECK.judge(result) is Verdict.UNSURE
+        ):
+
+            print("Perhaps your voice, so the scrolling stops.")
+
+            return STOP_SCROLLING, result
 
         if not is_users_voice(result):
             return None
@@ -465,6 +487,10 @@ def hear():
         print(f"You: {command}")
 
         return command.strip(), result
+
+    except speaking.Interrupted:
+
+        return STOP_SCROLLING, None
 
     except sr.UnknownValueError:
 
@@ -489,10 +515,20 @@ def hear():
 
         return None
 
+    finally:
+
+        if watch:
+            watch.close()
+
+
+def phone_scrolls():
+
+    return PHONE is not None and PHONE.is_scrolling
+
 
 def listen():
 
-    heard = hear()
+    heard = hear(phone_scrolls())
 
     if heard is None:
         return None
@@ -529,6 +565,18 @@ def hear_for_phone():
     return command, (
         VOICE_CHECK.judge(result, strict=True) is Verdict.MATCH
     )
+
+
+def stop_scrolling():
+
+    global TALKING_TO_PHONE, CUT_IN
+
+    TALKING_TO_PHONE = True
+
+    run_on_phone(STOP_SCROLLING, follow_up=True)
+
+    # Another "stop" right after it must not close JARVIS.
+    CUT_IN = True
 
 
 def run_on_phone(command, follow_up=False):
@@ -798,6 +846,15 @@ HUSH = re.compile(
     r"(?:[\s,]+(?:it|please|jarvis|now))*"
 )
 
+# What is sent to the phone, and what the user says for it.
+STOP_SCROLLING = "stop scrolling"
+
+ENDS_SCROLLING = re.compile(
+    r"(?:(?:hey|ok|okay|please|now|jarvis)[\s,]+)*(?:stop|pause|end)"
+    r"(?: the| that| it)?(?: scrolling)?(?: (?:it|now|please|jarvis|(?:the )?"
+    r"(?:reels?|shorts?)))*"
+)
+
 GO_ON = re.compile(
     r"(?:(?:ok|okay|no|please)[\s,]+)*(?:go on|go ahead|continue|carry on"
     r"|keep going|finish)(?: please| talking| reading)?"
@@ -854,6 +911,14 @@ def process_command(command):
     words = normalize_command(command)
     has_cut_in, CUT_IN = CUT_IN, False
     unanswered, UNANSWERED = UNANSWERED, None
+
+    if phone_scrolls() and (
+        ENDS_SCROLLING.fullmatch(words) or HUSH.fullmatch(words)
+    ):
+
+        stop_scrolling()
+
+        return True
 
     if has_cut_in and HUSH.fullmatch(words):
 
@@ -953,6 +1018,9 @@ def process_command(command):
 def continuous_conversation():
 
     global TALKING_TO_PHONE, CUT_IN
+
+    if phone_scrolls():
+        stop_scrolling()
 
     speak(
         "Yes, I'm listening. "

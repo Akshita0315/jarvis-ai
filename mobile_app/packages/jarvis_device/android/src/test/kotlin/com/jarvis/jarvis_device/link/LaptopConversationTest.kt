@@ -86,6 +86,27 @@ class LaptopConversationTest {
         assertEquals(Origin.LAPTOP, bench.log.entries.last().origin)
     }
 
+    @Test fun `the laptop learns that the phone scrolls on`() {
+        command()
+        assertFalse(sent.last().getBoolean("scrolling"))
+        tool = "keep_scrolling" to "{}"
+        command("keep scrolling")
+        bench.pass(1000)
+        assertTrue(sent.last().getBoolean("scrolling"))
+        tool = "stop_scrolling" to "{}"
+        command("stop scrolling")
+        assertFalse(sent.last().getBoolean("scrolling"))
+    }
+
+    @Test fun `the laptop does not wait when Android ends the work`() {
+        answersAtOnce = false
+        command()
+        laptop.outOfTime()
+        assertEquals("reply", kinds.last())
+        assertFalse(sent.last().getBoolean("ok"))
+        assertFalse(bench.engine.isAlive(session))
+    }
+
     @Test fun `the model learns that a command goes on from the last one`() {
         answersAtOnce = false
         for (goesOn in listOf(true, false)) {

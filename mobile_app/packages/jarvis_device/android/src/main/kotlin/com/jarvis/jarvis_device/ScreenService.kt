@@ -2,7 +2,9 @@ package com.jarvis.jarvis_device
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -221,18 +223,63 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
     override fun search(element: ScreenElement) =
         (element.handle as AccessibilityNodeInfo).performAction(AccessibilityAction.ACTION_IME_ENTER.id)
 
-    /** Scrolls the largest list or page on the screen. */
-    override fun scroll(direction: Direction): Boolean {
-        val exact = when (direction) {
-            Direction.UP -> AccessibilityAction.ACTION_SCROLL_UP
-            Direction.DOWN -> AccessibilityAction.ACTION_SCROLL_DOWN
-            Direction.LEFT -> AccessibilityAction.ACTION_SCROLL_LEFT
-            Direction.RIGHT -> AccessibilityAction.ACTION_SCROLL_RIGHT
+    /** Hashes only: enough to tell whether something moved, and nothing to read. */
+    override fun layout(): Any? {
+        if (!canRead) return null
+        service.clearCache()
+        val seen = mutableListOf<Int>()
+        val budget = Budget(MOST_NODES)
+        val area = Rect()
+        // Clocks and counters change by themselves.
+        fun words(text: CharSequence?) = text?.filterNot(Char::isDigit)?.toString()
+        fun visit(node: AccessibilityNodeInfo) {
+            if (budget.nodes-- <= 0 || !node.isVisibleToUser) return
+            node.getBoundsInScreen(area)
+            seen += listOf(
+                node.viewIdResourceName, words(node.text), words(node.contentDescription),
+                area.left, area.top,
+            ).hashCode()
+            for (index in 0 until node.childCount) node.getChild(index)?.let(::visit)
         }
-        val general = when (direction) {
-            Direction.UP, Direction.LEFT -> AccessibilityAction.ACTION_SCROLL_BACKWARD
-            Direction.DOWN, Direction.RIGHT -> AccessibilityAction.ACTION_SCROLL_FORWARD
+        visit(root() ?: return null)
+        return seen
+    }
+
+    /**
+     * Up and down, this is a swipe like the user's own. Android's scroll action
+     * is not enough: some apps, such as Instagram, accept it and do not move.
+     * Sideways it stays with that action, because a swipe over a list entry can
+     * delete or archive it.
+     */
+    override fun scroll(direction: Direction, done: (Boolean) -> Unit) {
+        val canSwipe = service.serviceInfo.capabilities and
+            AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES != 0
+        val isUpright = direction == Direction.UP || direction == Direction.DOWN
+        if (!isUpright || !canSwipe) return done(scrollByAction(direction))
+
+        val window = Rect().also { (root() ?: return done(false)).getBoundsInScreen(it) }
+        // The keyboard or a bar can cover the rest of the window.
+        val area = scrollables().firstOrNull()?.let { node -> Rect().also(node::getBoundsInScreen) }
+            ?.takeIf { it.intersect(window) && it.height() > window.height() / 3 } ?: window
+        val low = area.top + area.height() * 0.72f
+        val high = area.top + area.height() * 0.27f
+        val x = area.exactCenterX()
+        val finger = Path().apply {
+            moveTo(x, if (direction == Direction.DOWN) low else high)
+            lineTo(x, if (direction == Direction.DOWN) high else low)
         }
+        val swipe = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(finger, 0, SWIPE_MS)).build()
+        val result = object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gesture: GestureDescription?) = done(true)
+            // The user touched the screen meanwhile.
+            override fun onCancelled(gesture: GestureDescription?) = done(false)
+        }
+        if (!service.dispatchGesture(swipe, result, null)) done(false)
+    }
+
+    /** What can be scrolled, the largest first. */
+    private fun scrollables(): List<AccessibilityNodeInfo> {
         val found = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
         val budget = Budget(MOST_NODES)
         fun visit(node: AccessibilityNodeInfo) {
@@ -244,7 +291,21 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
             for (index in 0 until node.childCount) node.getChild(index)?.let(::visit)
         }
         root()?.let(::visit)
-        return found.sortedByDescending { it.first }.any { (_, node) ->
+        return found.sortedByDescending { it.first }.map { it.second }
+    }
+
+    private fun scrollByAction(direction: Direction): Boolean {
+        val exact = when (direction) {
+            Direction.UP -> AccessibilityAction.ACTION_SCROLL_UP
+            Direction.DOWN -> AccessibilityAction.ACTION_SCROLL_DOWN
+            Direction.LEFT -> AccessibilityAction.ACTION_SCROLL_LEFT
+            Direction.RIGHT -> AccessibilityAction.ACTION_SCROLL_RIGHT
+        }
+        val general = when (direction) {
+            Direction.UP, Direction.LEFT -> AccessibilityAction.ACTION_SCROLL_BACKWARD
+            Direction.DOWN, Direction.RIGHT -> AccessibilityAction.ACTION_SCROLL_FORWARD
+        }
+        return scrollables().any { node ->
             val action = listOf(exact, general).firstOrNull { it in node.actionList }
             action != null && node.performAction(action.id)
         }
@@ -267,5 +328,8 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
     private companion object {
         const val MOST_NODES = 3000
         const val BETWEEN_PICTURES_MS = 400L
+
+        /** Slow enough that a list does not fly past what was not seen yet. */
+        const val SWIPE_MS = 400L
     }
 }

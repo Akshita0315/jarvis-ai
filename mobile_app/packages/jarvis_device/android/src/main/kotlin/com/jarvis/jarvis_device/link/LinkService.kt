@@ -75,7 +75,10 @@ class LinkService : Service() {
     private val isBusy get() = safety.laptop?.isBusy == true
 
     /** The three minutes are over. */
-    override fun onTimeout(startId: Int) = stopSelf()
+    override fun onTimeout(startId: Int) {
+        safety.laptop?.outOfTime()
+        stopSelf()
+    }
 
     override fun onDestroy() {
         super.onDestroy()

@@ -102,6 +102,9 @@ In the app, allow **Screen control**. If Android says "Restricted setting", open
 
 - [ ] "Go home", "go back", "show recent apps", "open my notifications", "lock my phone", "take a screenshot".
 - [ ] In a ticked app: "scroll down", then "what is on my screen?".
+- [ ] Tick Instagram. "Open reels": the Reels tab opens, also when Instagram was left in a chat. If nothing moves in the next steps, switch **Screen control** off and on once, because swiping is new.
+- [ ] "Scroll reels until I say stop": it goes to the next reel about every 6 seconds. "Hey JARVIS" stops it and JARVIS stays on. The same from the laptop, where "stop" is enough.
+- [ ] While it scrolls, go to another app: it does not swipe there, and has stopped when you come back after 15 seconds.
 - [ ] The same in an app that is not ticked, in Settings and in a payment app: refused with a reason.
 - [ ] In a ticked app, ask JARVIS to open a chat or a menu: it names the button first. "Yes, press" presses it once.
 - [ ] Ask it to write into a text field: it reads the whole text back, and only writes after "yes, write". It never presses Send.

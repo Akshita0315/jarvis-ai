@@ -14,6 +14,7 @@ internal class Resolver(
 ) {
     fun resolve(action: Action, session: CommandSession): Action = when (action) {
         is OpenApp -> action.copy(app = apps.find(action.name))
+        is OpenFeed -> action.copy(app = apps.find(action.name))
         is PlaceCall -> {
             val person = recipient(action.to, session)
             action.copy(person = person, isEmergency = isEmergency(person.number))

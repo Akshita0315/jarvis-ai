@@ -27,7 +27,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 | Tier | Rule | Tools |
 |---|---|---|
 | 0 | Read only, no question | `get_device_status`, `open_app`, `find_contact`*, `search_phone`*, `list_calendar_events`*, `search_memories`*, `get_time`, `get_weather`, `list_notifications`*, `get_now_playing` |
-| 1 | Reversible, no question | `set_flashlight`, `set_volume`, `set_brightness`, `set_do_not_disturb`, `media_control`, `set_alarm`, `set_timer`, `set_reminder`, `open_settings_panel`, `web_search`, `navigate_to`, `read_screen`*, `scroll`*, `wait_for_element`*, `take_screenshot`*, `global_action`, `open_notification`*, `read_chat`* |
+| 1 | Reversible, no question | `set_flashlight`, `set_volume`, `set_brightness`, `set_do_not_disturb`, `media_control`, `set_alarm`, `set_timer`, `set_reminder`, `open_settings_panel`, `web_search`, `navigate_to`, `read_screen`*, `scroll`*, `keep_scrolling`*, `stop_scrolling`, `open_feed`*, `wait_for_element`*, `take_screenshot`*, `global_action`, `open_notification`*, `read_chat`* |
 | 2 | A yes every time, phone unlocked | `open_url`, `place_call`, `send_sms`, `send_chat_message`, `create_calendar_event`, `update_calendar_event`, `save_memory`, `tap_element`, `type_text`, `reply_to_notification`, `dismiss_notifications`, `share_file` |
 | 3 | Forbidden: no such action exists | Factory reset, installing or removing apps, permissions, screen lock, device admin, developer options, payments, deleting files, photos, contacts, messages or events, accounts, passwords, loosening these rules |
 
@@ -48,7 +48,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 
 ## Screen control
 
-It runs as an Android accessibility service that asks for no events, so it learns nothing in the background. It acts only inside a live command.
+It runs as an Android accessibility service that asks for no events, so it learns nothing in the background. It acts only inside a live command, with one exception: scrolling on until the user says stop.
 
 - Only in apps ticked in Safety and never in protected ones. This is checked before anything is read.
 - When the user leaves the app a command works in, the command ends. It does not open the app again.
@@ -60,6 +60,15 @@ It runs as an Android accessibility service that asks for no events, so it learn
 - Enter is pressed only in search fields, never in one that could also send.
 - After a tap, typing or scrolling, the result holds the new screen, read under the same rules. If that screen may not be read, only the reason is given.
 - Prices are not codes: on a screen that mentions no code, amounts with decimals, thousands separators or a currency sign are kept. Plain digits that stand alone are still hidden.
+
+### Scrolling
+
+Added in December 2026, because the user wants to scroll reels hands-free until they say stop, and Instagram accepts Android's scroll action without moving.
+
+- **Swipe:** up and down, JARVIS moves a finger along one vertical line in the middle of the page. This is the only gesture in the code, and a test keeps it so. It never taps by position, and sideways it does not swipe, because that can delete or archive a list entry. Afterwards it compares the screen with before, and says so if nothing moved.
+- **`keep_scrolling`** goes on after its command. Between two swipes it only looks at which app is open, and reads nothing. It ends when the user says "stop" or "Hey JARVIS", leaves the app, locks the phone, or asks for anything else on the screen, when the app is no longer ticked, at the kill switch, and after 30 minutes. Anyone may stop it.
+- **`open_feed`** presses exactly one kind of button, "Reels" or "Shorts", in a ticked app, so it needs no yes. It may press back up to four times to find it.
+- **"Hey JARVIS, stop"** while it scrolls ends only the scrolling. Said again, or with "stop everything" or the Stop button, it is the kill switch as always.
 
 ### Using apps without asking each time
 
@@ -118,7 +127,7 @@ The user may link **one** laptop, in Safety, with a fingerprint or PIN and a QR 
 | Dry run | Runs every check and says what would happen | |
 | Crash | Open questions are dropped. An interrupted action is marked "unknown" and never repeated | |
 | Whose voice | A conversation starts with the wake word. For about 10 seconds after a reply, commands work without it; Safety can switch that off, and back on with a fingerprint or PIN. While JARVIS speaks, a voice can only make it stop, never give a command. Nothing can cut a question that needs a yes short. Once the user taught JARVIS their voice in Safety, other voices are ignored, and a yes to a Tier 2 action needs a closer match or a tap. If the voice cannot be checked, JARVIS takes no commands. Until a voice is learned, **anyone near the phone can give commands**, including a spoken yes while it is unlocked | |
-| Sound from the phone | While media, a game or a call plays aloud, only media, volume, "what's playing" and stop commands work, a yes must be tapped, and JARVIS does not listen on after a reply. It does not during a call either. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
+| Sound from the phone | While media, a game or a call plays aloud, only media, volume, scrolling, "what's playing" and stop commands work, a yes must be tapped, and JARVIS does not listen on after a reply. It does not during a call either. Bluetooth counts as aloud, because Android does not say whether it is a headset | |
 | Raw audio | Kept in memory only; speech is recognized on the phone | Any cloud option must start switched off |
 | Network | The phone makes every request, over TLS. The one exception is a linked laptop, see above. NVIDIA's language model is used only if the user adds a key. It gets the command, the names of the ticked apps, and what the tools return, such as the screen of a ticked app. In a conversation this includes what people nearby say in the seconds after a reply. Words with a code or password are not sent. Contact numbers are never sent | |
 

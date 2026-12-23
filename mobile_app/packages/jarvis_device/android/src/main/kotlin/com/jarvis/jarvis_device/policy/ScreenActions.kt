@@ -81,6 +81,56 @@ internal data class Scroll(val direction: Direction) : ScreenAction {
     override val summary = direction.name.lowercase()
 }
 
+/** Goes on after the command, until the user says stop. [ScreenControl] ends it. */
+internal data class KeepScrolling(
+    val direction: Direction = Direction.DOWN, val seconds: Int = EVERY,
+) : ScreenAction {
+    override val tool = "keep_scrolling"
+    override val tier = Tier.REVERSIBLE
+    override val description = "Keep scrolling ${direction.name.lowercase()}"
+    override val summary = "every $seconds seconds"
+
+    companion object {
+        /** Seconds. */
+        const val EVERY = 6
+    }
+}
+
+internal data object StopScrolling : ScreenAction {
+    override val tool = "stop_scrolling"
+    override val tier = Tier.REVERSIBLE
+    override val description = "Stop scrolling"
+    override val summary = ""
+    override val needsUnlock = false
+}
+
+/** The feeds of short videos that [OpenFeed] finds, and nothing else. */
+internal enum class Feed(val usualApp: String, private val controlName: String?) {
+    REELS("Instagram", "clips_tab"), SHORTS("YouTube", null);
+
+    /** Its button on [screen]. The bar at the bottom comes last. */
+    fun button(screen: List<ScreenElement>): ScreenElement? {
+        val shown = screen.filter { it.isClickable }
+        // "Reels", "Reels tab" or "Reels, tab 4 of 5", but not "Reels you may like".
+        val label = Regex("${name.lowercase()}(?: tab)?(?:,.*)?", RegexOption.IGNORE_CASE)
+        return shown.lastOrNull { controlName != null && it.name == controlName }
+            ?: shown.lastOrNull { label.matches(it.label.trim()) }
+    }
+}
+
+/** [app] is filled in by [Resolver], only for an app the user has allowed. */
+internal data class OpenFeed(
+    val feed: Feed, val name: String = feed.usualApp, val scrolling: KeepScrolling? = null,
+    val app: App? = null,
+) : ScreenAction {
+    override val tool = "open_feed"
+    override val tier = Tier.REVERSIBLE
+    override val description = "Open ${feed.name.lowercase()} in ${app?.label ?: name}" +
+        if (scrolling == null) "" else " and keep scrolling"
+    override val summary = app?.packageName ?: ""
+    override val texts = listOf(name)
+}
+
 internal data class WaitForElement(val text: String, val seconds: Int) : ScreenAction {
     override val tool = "wait_for_element"
     override val tier = Tier.REVERSIBLE

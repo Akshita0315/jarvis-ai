@@ -32,7 +32,9 @@ class CommandRouter {
     // "Search Infosys on Groww" is about the app, not a search on the web.
     // And "call me later" may be the message that the model has asked for.
     if (tool == 'web_search' && await _smartPath.isForApp(session) ||
-        tool != null && await _smartPath.takesAnswer(session)) {
+        tool != null &&
+            tool != 'stop_scrolling' &&
+            await _smartPath.takesAnswer(session)) {
       return _smartPath.run(session, onProgress: onProgress);
     }
     final fast = await _fastPath.run(session, text);

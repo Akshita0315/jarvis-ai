@@ -460,11 +460,165 @@ class ScreenTest {
 
     @Test fun `scrolling and buttons of the phone work without a question`() {
         bench.command("scroll", """{"direction":"down"}""")
+        bench.runLater()
+        assertEquals(Status.DONE, bench.replies.last().status)
         bench.command("global_action", """{"action":"home"}""")
         bench.command("take_screenshot")
         assertEquals(listOf("scroll DOWN", "press HOME", "screenshot"), screen.calls)
         screen.works = false
         assertEquals("cannot_scroll", bench.command("scroll", """{"direction":"up"}""")?.code)
+    }
+
+    @Test fun `scrolling that moves nothing is not called done`() {
+        screen.moves = false
+        bench.command("scroll", """{"direction":"down"}""")
+        bench.runLater()
+        assertEquals("cannot_scroll", bench.replies.last().code)
+    }
+
+    // Scrolling until the user says stop
+
+    private val swipes get() = screen.calls.count { it == "scroll DOWN" }
+
+    private fun keepScrolling(arguments: String = "{}") {
+        val session = start()
+        bench.submit(session, "keep_scrolling", arguments)
+        bench.pass(1000)
+        assertEquals(Status.DONE, bench.replies.last().status)
+        bench.engine.endCommand(session)
+        assertEquals(1, swipes)
+    }
+
+    @Test fun `scrolling goes on after the command until the user says stop`() {
+        keepScrolling("""{"seconds":10}""")
+        bench.pass(40_000)
+        assertEquals(5, swipes)
+        assertTrue(bench.engine.isScrolling)
+        assertEquals(true, bench.command("stop_scrolling")?.data?.get("stopped"))
+        bench.pass(60_000)
+        assertEquals(5, swipes)
+        assertEquals(false, bench.command("stop_scrolling")?.data?.get("stopped"))
+        // It has read nothing at all.
+        assertEquals(0, screen.reads)
+    }
+
+    @Test fun `scrolling ends by itself`() {
+        val instagram = App("Instagram", "com.example.photos")
+        for ((why, end) in listOf<Pair<String, () -> Unit>>(
+            "left" to { screen.app = instagram },
+            "locked" to { bench.locked = true },
+            "not allowed any more" to { bench.store.allowedApps = emptySet() },
+            "pause" to { bench.command("media_control", """{"action":"pause"}""") },
+            "going home" to { bench.command("global_action", """{"action":"home"}""") },
+        )) {
+            screen.calls.clear()
+            keepScrolling()
+            end()
+            bench.pass(60_000)
+            assertFalse(why, bench.engine.isScrolling)
+            assertEquals(why, 1, swipes)
+            screen.app = App("WhatsApp", "com.whatsapp")
+            bench.locked = false
+            bench.store.allowedApps = setOf("com.whatsapp")
+        }
+        screen.calls.clear()
+        keepScrolling()
+        bench.pass(60 * 60_000L)
+        assertFalse(bench.engine.isScrolling)
+        assertEquals(301, swipes)
+    }
+
+    @Test fun `a look at a notification does not end scrolling`() {
+        keepScrolling()
+        val app = screen.app
+        screen.app = App("System", "com.example.system")
+        bench.pass(6_000)
+        assertEquals(1, swipes)
+        screen.app = app
+        bench.pass(6_000)
+        assertEquals(2, swipes)
+    }
+
+    @Test fun `stopping JARVIS also ends scrolling`() {
+        keepScrolling()
+        bench.engine.stop()
+        bench.engine.resume()
+        bench.pass(60_000)
+        assertEquals(1, swipes)
+    }
+
+    @Test fun `a command that was given up does not begin to scroll`() {
+        val session = start()
+        bench.submit(session, "keep_scrolling")
+        bench.engine.endCommand(session)
+        bench.pass(60_000)
+        assertFalse(bench.engine.isScrolling)
+        assertEquals(1, swipes)
+    }
+
+    @Test fun `scrolling only works in chosen apps, but also while a video plays`() {
+        bench.command("keep_scrolling", mediaWasPlaying = true)
+        bench.pass(1000)
+        assertEquals(Status.DONE, bench.replies.last().status)
+        screen.app = App("Camera", "com.example.camera")
+        assertEquals("app_not_allowed", bench.command("keep_scrolling")?.code)
+        assertFalse(bench.engine.isScrolling)
+    }
+
+    // Reels
+
+    private val instagram = App("Instagram", "com.instagram.android")
+    private val reelsTab = button("Reels", "clips_tab")
+
+    /** Instagram, opened where it was left: [pages] from there back to its first page. */
+    private fun install(vararg pages: List<ScreenElement>) {
+        bench.installed += instagram
+        bench.store.allowedApps += instagram.packageName
+        screen.app = App("Launcher", "com.example.launcher")
+        bench.phone.onOpenApp = {
+            screen.app = it
+            screen.elements = pages[0]
+        }
+        screen.onPress = {
+            val next = pages.indexOf(screen.elements) + 1
+            if (next < pages.size) screen.elements = pages[next]
+            else screen.app = App("Launcher", "com.example.launcher")
+        }
+    }
+
+    private fun openReels(more: String = ""): Reply {
+        bench.command("open_feed", """{"feed":"reels"$more}""")
+        bench.pass(30_000)
+        return bench.replies.last()
+    }
+
+    @Test fun `reels are opened and scrolled`() {
+        // The first one is a heading in the feed, and not the tab.
+        install(listOf(button("Reels you may like"), button("Reels"), button("Home"), reelsTab))
+        val reply = openReels(""","keep_scrolling":true""")
+        assertEquals(Status.DONE, reply.status)
+        assertEquals("Instagram", reply.data["app"])
+        assertEquals(true, reply.data["scrolling"])
+        assertEquals("tap Reels", screen.calls.first())
+        assertTrue(swipes > 3)
+        assertEquals(0, bench.asked.size)
+    }
+
+    @Test fun `reels are found from wherever the app was left`() {
+        val chat = listOf(button("Back"), field("Message"))
+        install(chat, listOf(button("Home"), button("Reels, tab 4 of 5")))
+        assertEquals(Status.DONE, openReels().status)
+        assertEquals(listOf("press BACK", "tap Reels, tab 4 of 5"), screen.calls)
+        assertFalse(bench.engine.isScrolling)
+    }
+
+    @Test fun `an app without reels says so`() {
+        install(listOf(button("Home"), button("Reels you may like")))
+        assertEquals("no_feed", openReels().code)
+        // It was opened again after going back had closed it.
+        assertEquals(2, bench.phone.calls.count { it.startsWith("open ") })
+        bench.store.allowedApps = emptySet()
+        assertEquals("app_not_allowed", openReels().code)
     }
 
     @Test fun `no screenshot of a protected app`() {

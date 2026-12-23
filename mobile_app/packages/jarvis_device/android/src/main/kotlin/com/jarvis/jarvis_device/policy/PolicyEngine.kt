@@ -88,7 +88,7 @@ internal class PolicyEngine(
 
     /** Nothing more may run for this command. */
     fun endCommand(sessionId: String) {
-        sessions.remove(sessionId)
+        sessions.remove(sessionId)?.isOver = true
     }
 
     fun isAlive(sessionId: String) = sessions[sessionId]?.isAlive(uptime()) ?: false
@@ -267,10 +267,17 @@ internal class PolicyEngine(
         refuse(question, ToolError("expired", "I did not get a yes in time, so I did nothing."))
     }
 
+    /** Whether JARVIS scrolls on by itself, as the user asked. */
+    val isScrolling get() = runner.isScrolling
+
+    /** Anyone may end that, at any time. Returns whether it was scrolling. */
+    fun stopScrolling() = runner.stopScrolling()
+
     /** Cancels everything and stays off until the user turns JARVIS back on. */
     fun stop() {
         store.stopped = true
         sessions.clear()
+        runner.stopScrolling()
         val question = pending
         pending = null
         confirmer.dismiss()
@@ -366,7 +373,7 @@ internal class PolicyEngine(
         private const val SENSITIVE =
             "That looks like it contains a code or password, so I will not use it."
         private const val MEDIA_PLAYING =
-            "Something is playing, so I only take media, volume and stop commands. Pause it first."
+            "Something is playing, so I only take media, volume, scrolling and stop commands. Pause it first."
         const val STOPPED = "JARVIS is stopped. You can turn it back on in Safety."
 
         private val STOP = Regex(

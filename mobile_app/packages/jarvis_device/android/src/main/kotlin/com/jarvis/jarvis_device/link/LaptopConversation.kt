@@ -58,7 +58,8 @@ internal class LaptopConversation(
                 engine.endCommand(started)
                 session = null
                 question = null
-                send("reply", reply) { put("ok", ok) }
+                // The laptop then takes "stop" to mean the scrolling.
+                send("reply", reply) { put("ok", ok).put("scrolling", engine.isScrolling) }
             }
         }
     }
@@ -71,6 +72,13 @@ internal class LaptopConversation(
         question = null
         engine.endCommand(old)
         settle(null)
+    }
+
+    /** Android allows no more time, so the laptop should not wait for an answer. */
+    fun outOfTime() {
+        if (session == null) return
+        end()
+        send("reply", "That took too long on your phone, so I stopped.") { put("ok", false) }
     }
 
     /** One sentence of a reply that is still arriving. */

@@ -89,6 +89,8 @@ class ToolsTest {
             "dismiss_notifications" to """{"notification_ids":[1]}""",
             "share_file" to """{"which":"/sdcard/x"}""",
             "wait_for_element" to """{"text":"x","seconds":11}""",
+            "keep_scrolling" to """{"seconds":0}""", "keep_scrolling" to """{"direction":"left"}""",
+            "open_feed" to "{}", "open_feed" to """{"feed":"payments"}""",
             "list_calendar_events" to """{"start":"2026-12-22","end":"2026-12-21"}""",
             "list_calendar_events" to """{"start":"2026-01-01","end":"2026-12-31"}""",
         )) {
@@ -102,7 +104,7 @@ class ToolsTest {
     @Test fun `actions reach the phone with the right values`() {
         val phone = FakePhone()
         val gate = AppGate(FakeStore(), { listOf() }, { setOf() })
-        val screen = ScreenControl(gate, FakeScreen(), { false }) { _, _ -> }
+        val screen = ScreenControl(gate, FakeScreen(), { false }, { false }, phone::openApp) { _, _ -> }
         val runner = ActionRunner(
             AppGate(FakeStore(), { emptyList() }, { emptySet() }),
             phone, screen, NotificationControl(gate, FakeNotifications()),
@@ -152,7 +154,21 @@ class ToolsTest {
     @Test fun `the screen service hears nothing in the background`() {
         val settings = File("src/main/res/xml/screen_service.xml").readText()
         assertFalse("accessibilityEventTypes" in settings)
-        assertFalse("canPerformGestures" in settings)
+    }
+
+    /** A finger could press anything without the checks that a button gets. */
+    @Test fun `the only gesture is one swipe up or down`() {
+        val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
+        fun uses(text: String) = sources.sumOf { it.readText().split(text).size - 1 }
+        for (part in listOf("dispatchGesture(", "StrokeDescription(", "moveTo(", "lineTo(")) {
+            assertEquals(part, 1, uses(part))
+        }
+        val service = sources.single { it.name == "ScreenService.kt" }.readText()
+        // The finger never leaves its column.
+        assertTrue("moveTo(x, if (direction == Direction.DOWN) low else high)" in service)
+        assertTrue("lineTo(x, if (direction == Direction.DOWN) high else low)" in service)
+        val users = sources.filter { "screen.scroll(" in it.readText() }.map { it.name }
+        assertEquals(listOf("ScreenControl.kt"), users)
     }
 
     @Test fun `new notifications are ignored until the user asks`() {

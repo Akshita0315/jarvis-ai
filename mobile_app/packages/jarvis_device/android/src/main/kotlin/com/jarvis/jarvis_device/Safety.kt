@@ -62,7 +62,7 @@ internal class Safety private constructor(private val context: Context) {
         runner = ActionRunner(
             apps,
             phone,
-            ScreenControl(apps, screen, { store.stopped }, ::later),
+            ScreenControl(apps, screen, { store.stopped }, isLocked, phone::openApp, ::later),
             notifications,
             ChatControl(apps, phone, screen, { store.stopped }, ::later),
             memories,

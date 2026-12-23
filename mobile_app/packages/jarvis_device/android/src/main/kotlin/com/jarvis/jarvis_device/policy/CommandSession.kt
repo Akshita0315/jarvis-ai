@@ -33,6 +33,9 @@ internal class CommandSession(
     /** Set once this command has read text from outside, which may be hostile. */
     var hasReadOutsideText = false
 
+    /** The user has given it up, or it has its answer. */
+    var isOver = false
+
     /** An app this command has just opened, which may still be starting. */
     var opening: App? = null
 
@@ -63,13 +66,18 @@ internal class CommandSession(
     /** Everything the language model may propose in this command. */
     val tools: Set<String>
         get() = when {
-            mediaWasPlaying -> setOf("media_control", "set_volume", "get_now_playing")
+            mediaWasPlaying -> setOf(
+                "media_control", "set_volume", "get_now_playing", "scroll", "keep_scrolling",
+                "stop_scrolling",
+            )
             origin == Origin.APP -> Tools.names - Tools.needYes
             else -> Tools.names
         }
 
     fun allows(action: Action) =
-        !mediaWasPlaying || action is MediaControl || action is SetVolume || action is GetNowPlaying
+        !mediaWasPlaying || action is MediaControl || action is SetVolume || action is GetNowPlaying ||
+            // Reels play all the time, and nothing is pressed or given away.
+            action is Scroll || action is KeepScrolling || action is StopScrolling
 
     fun tierOf(action: Action): Tier = when {
         action.leavesPhone && hasReadOutsideText -> Tier.CONFIRM

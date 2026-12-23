@@ -299,6 +299,19 @@ void main() {
     },
   );
 
+  test('reels work offline, in one step', () async {
+    device.apps = ['Instagram'];
+    device.data = {'feed': 'reels', 'app': 'Instagram', 'scrolling': true};
+    final reply = await router.handle(
+      'start scrolling reels on Instagram until I say you to stop',
+    );
+    expect(reply.text, 'Scrolling reels on Instagram. Say Hey JARVIS to stop.');
+    expect(device.proposals.single.$2, 'open_feed');
+    device.failures['open_feed'] = 'no_feed';
+    expect((await router.handle('open reels')).text, 'No: no_feed.');
+    expect(requests, isEmpty);
+  });
+
   test('an app that was opened offline is the one to go on in', () async {
     device.apps = ['Groww', 'Instagram'];
     device.followUp = device.surelyUser = true;
@@ -307,7 +320,7 @@ void main() {
     await router.handle('price of Infosys on Groww');
     await router.handle('open Instagram');
     answers = [says('Okay.')];
-    await router.handle('scroll the reels please');
+    await router.handle('show me something funny there');
     expect(
       messages(requests.length - 1).last['content'],
       allOf(

@@ -99,6 +99,8 @@ class SmartPath {
   /// those with messages or names: these stay on the phone.
   static const _remembered = {
     'open_app',
+    'open_feed',
+    'keep_scrolling',
     'set_volume',
     'set_brightness',
     'set_alarm',
@@ -129,7 +131,7 @@ class SmartPath {
     return request.problem == null && !request.locked && request.followUp;
   }
 
-  /// Keeps an offline command, so that "scroll the reels" after "open
+  /// Keeps an offline command, so that "find my friend" after "open
   /// Instagram" is not taken for the app before it.
   Future<void> remember(String session, String? tool, String reply) async {
     if (!_remembered.contains(tool) || !await isReady) return;

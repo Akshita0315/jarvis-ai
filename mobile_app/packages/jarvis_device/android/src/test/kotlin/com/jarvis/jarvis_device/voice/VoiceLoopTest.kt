@@ -120,6 +120,40 @@ class VoiceLoopTest {
         hear("open that page")
     }
 
+    private fun keepScrolling() {
+        tool = "keep_scrolling" to "{}"
+        wake()
+        hear("keep scrolling")
+        bench.pass(1000)
+        assertTrue(bench.engine.isScrolling)
+    }
+
+    @Test fun `the name ends scrolling, and a stop after it does not turn JARVIS off`() {
+        keepScrolling()
+        // The video makes sound, so JARVIS waits for its name.
+        bench.mediaPlaying = true
+        finishSpeaking()
+        assertNull(onHeard)
+        wake()
+        assertFalse(bench.engine.isScrolling)
+        hear("stop")
+        assertEquals("Okay.", said)
+        assertFalse(bench.store.stopped)
+        finishSpeaking()
+        // Without scrolling, it still does.
+        wake()
+        hear("stop")
+        assertTrue(bench.store.stopped)
+    }
+
+    @Test fun `stop alone ends scrolling in a conversation`() {
+        keepScrolling()
+        finishSpeaking()
+        hear("stop")
+        assertFalse(bench.engine.isScrolling)
+        assertFalse(bench.store.stopped)
+    }
+
     @Test fun `if the user wants, a command needs the wake word every time`() {
         bench.store.keepsTalking = false
         assertNull(onHeard)

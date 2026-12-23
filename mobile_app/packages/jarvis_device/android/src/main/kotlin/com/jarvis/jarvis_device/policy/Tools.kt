@@ -92,6 +92,15 @@ internal object Tools {
             )
         },
         "scroll" to { Scroll(it.choice("direction")) },
+        "keep_scrolling" to { keepScrolling(it) },
+        "stop_scrolling" to { StopScrolling },
+        "open_feed" to {
+            val feed: Feed = it.choice("feed")
+            val name = it.optional("app") { key -> it.text(key, 100) } ?: feed.usualApp
+            val goesOn = it.optional("keep_scrolling") { key -> it.boolean(key) } ?: false
+            val scrolling = keepScrolling(it)
+            OpenFeed(feed, name, scrolling.takeIf { goesOn })
+        },
         "wait_for_element" to { WaitForElement(it.text("text", 200), it.int("seconds", 1..10)) },
         "take_screenshot" to { TakeScreenshot },
         "global_action" to { GlobalAction(it.choice("action")) },
@@ -132,6 +141,13 @@ internal object Tools {
         return parser(arguments).also { arguments.rejectUnused() }
     }
 }
+
+private fun keepScrolling(from: Arguments) = KeepScrolling(
+    (from.optional("direction") { from.choice<Direction>(it) } ?: Direction.DOWN).also {
+        if (it != Direction.UP && it != Direction.DOWN) throw invalid("only up or down")
+    },
+    from.optional("seconds") { from.int(it, 2..60) } ?: KeepScrolling.EVERY,
+)
 
 private fun invalid(problem: String) =
     ToolError("invalid_arguments", "I could not understand that request ($problem).")

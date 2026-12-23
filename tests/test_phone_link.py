@@ -151,6 +151,13 @@ class PhoneLinkTest(unittest.TestCase):
         self.assertEqual(phone.got[0]["words"], "send an sms")
         self.assertEqual(len(phone.deleted), 1)
 
+    def test_the_laptop_knows_that_the_phone_scrolls_on(self):
+        self.run_with({"type": "reply", "text": "Scrolling.", "scrolling": True})
+        self.assertTrue(self.link.is_scrolling)
+        self.phone.parts = [{"type": "reply", "text": "Stopped.", "scrolling": False}]
+        self.link.run("stop scrolling", self.said.append, lambda: None)
+        self.assertFalse(self.link.is_scrolling)
+
     def test_a_yes_goes_to_the_phone_with_how_sure_it_is(self):
         self.heard = [None, ("yes, send", True)]
         phone = self.run_with(
@@ -322,7 +329,7 @@ class SpeechTest(unittest.TestCase):
 class AssistantTest(unittest.TestCase):
     def setUp(self):
         self.said = []
-        self.phone = mock.Mock()
+        self.phone = mock.Mock(is_scrolling=False)
         self.check = mock.Mock()
         for name, value in (
             ("PHONE", self.phone), ("VOICE_CHECK", self.check),
@@ -338,6 +345,38 @@ class AssistantTest(unittest.TestCase):
     def speak(self, text, may_interrupt=True):
         self.said.append(text)
         self.whole = not may_interrupt
+
+    def sent(self):
+        return [call.args[0] for call in self.phone.run.call_args_list]
+
+    def test_stop_ends_scrolling_and_not_jarvis(self):
+        for words in ("stop", "okay stop it", "Hey Jarvis stop", "pause", "enough",
+                      "stop scrolling the reels"):
+            self.phone.run.reset_mock()
+            self.phone.is_scrolling = True
+            self.assertTrue(assistant.process_command(words), words)
+            self.assertEqual(self.sent(), ["stop scrolling"], words)
+            # Said twice, because the first one took a moment.
+            self.phone.is_scrolling = False
+            self.assertTrue(assistant.process_command("stop"), words)
+            self.assertEqual(len(self.sent()), 1, words)
+        self.assertFalse(assistant.process_command("stop"))
+
+    def test_the_name_or_perhaps_the_user_ends_scrolling(self):
+        self.phone.is_scrolling = True
+        with mock.patch.object(assistant.speaking, "NameWatch"):
+            with mock.patch.object(
+                assistant, "record", side_effect=assistant.speaking.Interrupted
+            ):
+                self.assertEqual(assistant.listen(), "stop scrolling")
+            with mock.patch.object(assistant, "record", return_value=[1]):
+                self.check.judge.return_value = Verdict.UNSURE
+                self.assertEqual(assistant.listen(), "stop scrolling")
+                # The voices in the videos.
+                self.check.judge.return_value = Verdict.OTHER
+                self.check.score.return_value = (0.1, 1.0)
+                self.assertIsNone(assistant.listen())
+        self.assertEqual(self.said, [])
 
     def test_stop_after_a_cut_does_not_close_jarvis(self):
         for words in ("stop", "wait", "okay stop it", "Jarvis stop", "be quiet please"):

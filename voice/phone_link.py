@@ -46,6 +46,9 @@ SCOPES = [
 # Seconds. The phone has its own, stricter limits.
 FIRST_ANSWER = 15
 NEXT_ANSWER = 100
+
+# The phone stops scrolling by itself after this time.
+LONGEST_SCROLLING = 30 * 60
 CONFIRM = 15
 POLL = 0.3
 
@@ -112,6 +115,8 @@ _ONLY_PHONE = re.compile(
     r"|(?:message|text)\s+(?!(?:me|it|this|that|file|editor)\b)\S"
     r"|send\s+(?:an?\s+)?(?:sms|text|message)\b"
     r"|(?:turn|switch|put)\b.*\b(?:torch|flash ?light)\b"
+    r"|(?:start |begin |keep (?:on )?|stop |continue |auto ?)?scroll(?:ing)?\b"
+    r"|(?:(?:ok|okay|now|so)[\s,]+)*(?:open|play|show|start|go to)\b.*\breels\b"
     r"|(?:read|check|show|any)\b.*\b(?:notifications|sms)\b"
     r"|(?!search\b|google\b).*\bwhats ?app\b)",
     re.IGNORECASE,
@@ -257,6 +262,14 @@ class PhoneLink:
         self._firebase = firebase or Firebase(
             saved["account"], saved["database"])
         self._last_time = 0
+        self._scrolls_until = 0
+
+    @property
+    def is_scrolling(self):
+        """Whether the phone scrolls on until the user says stop. It may have
+        stopped since, for example because the user left the app."""
+
+        return time.monotonic() < self._scrolls_until
 
     def run(
         self, words, speak, hear, follow_up=False, ask=None,
@@ -304,6 +317,10 @@ class PhoneLink:
                 text = part.get("text", "")
 
                 if kind == "reply":
+                    self._scrolls_until = (
+                        time.monotonic() + LONGEST_SCROLLING
+                        if part.get("scrolling") else 0
+                    )
                     speak(text)
                     return
                 if kind == "say":

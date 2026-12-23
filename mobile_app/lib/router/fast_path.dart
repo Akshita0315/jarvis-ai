@@ -183,6 +183,13 @@ String describe(String tool, Map<String, Object?> data) => switch (tool) {
         : 'Calling ${data['to']}.',
   'send_sms' => 'Sending your message to ${data['to']}.',
   'scroll' => 'Scrolled ${data['direction']}.',
+  'keep_scrolling' => 'Scrolling. Say Hey JARVIS to stop.',
+  'stop_scrolling' =>
+    data['stopped'] == true ? 'Stopped scrolling.' : 'Nothing was scrolling.',
+  'open_feed' =>
+    data['scrolling'] == true
+        ? 'Scrolling ${data['feed']} on ${data['app']}. Say Hey JARVIS to stop.'
+        : 'Opening ${data['feed']} on ${data['app']}.',
   'take_screenshot' => 'Screenshot taken.',
   'list_notifications' => _notifications(data),
   'open_notification' => 'Opening it in ${data['app']}.',

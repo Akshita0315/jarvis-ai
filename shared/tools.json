@@ -1050,6 +1050,104 @@
       }
     },
     {
+      "name": "open_feed",
+      "description": "Open the short videos of an app, such as Reels in Instagram or Shorts in YouTube, wherever the app was left. With keep_scrolling it also goes on from one video to the next, until the user says stop. Use this instead of open_app and tap_element.",
+      "platforms": [
+        "android"
+      ],
+      "tier": 1,
+      "offline": true,
+      "milestone": "e",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "feed": {
+            "type": "string",
+            "description": "reels or shorts.",
+            "enum": [
+              "reels",
+              "shorts"
+            ]
+          },
+          "app": {
+            "type": "string",
+            "description": "The app, if the user named one. The default is Instagram for reels and YouTube for shorts.",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "keep_scrolling": {
+            "type": "boolean",
+            "description": "true when the user wants to scroll through them, false to only open them."
+          },
+          "direction": {
+            "type": "string",
+            "description": "Which way to move through the content. down shows what comes next, also for reels.",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "seconds": {
+            "type": "integer",
+            "description": "Seconds between two scrolls. Leave it out unless the user says how often or how fast. The default is 6.",
+            "minimum": 2,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "feed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "keep_scrolling",
+      "description": "Keep scrolling the app that is open now. It goes on by itself after your reply, until the user says stop, so call it once. Use scroll instead to scroll one time.",
+      "platforms": [
+        "android"
+      ],
+      "tier": 1,
+      "offline": true,
+      "milestone": "e",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "Which way to move through the content. down shows what comes next, also for reels.",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "seconds": {
+            "type": "integer",
+            "description": "Seconds between two scrolls. Leave it out unless the user says how often or how fast. The default is 6.",
+            "minimum": 2,
+            "maximum": 60
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "stop_scrolling",
+      "description": "Stop what keep_scrolling or open_feed started.",
+      "platforms": [
+        "android"
+      ],
+      "tier": 1,
+      "offline": true,
+      "milestone": "e",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "wait_for_element",
       "description": "Wait until text appears on the current screen.",
       "platforms": [

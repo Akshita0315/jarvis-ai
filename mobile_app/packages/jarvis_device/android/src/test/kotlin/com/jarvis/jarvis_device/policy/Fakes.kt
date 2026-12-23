@@ -62,7 +62,11 @@ internal class FakePhone : PhoneControls {
 
     override fun setDoNotDisturb(on: Boolean) = record("dnd $on")
     override fun press(key: MediaKey) = record("press ${key.name}")
-    override fun openApp(app: App) = record("open ${app.packageName}")
+    var onOpenApp: (App) -> Unit = {}
+    override fun openApp(app: App) {
+        record("open ${app.packageName}")
+        onOpenApp(app)
+    }
     override fun openPanel(panel: Panel) = record("panel ${panel.name}")
     override fun openInBrowser(url: String) = record("browser $url")
     override fun openInMaps(url: String) = record("maps $url")
@@ -177,9 +181,19 @@ internal class FakeScreen : ScreenAccess {
         record("tap ${element.label}").also { if (it) onTap(element) }
     override fun type(element: ScreenElement, text: String) = record("type ${element.label}: $text")
     override fun search(element: ScreenElement) = record("search ${element.label}")
-    override fun scroll(direction: Direction) = record("scroll ${direction.name}")
+
+    /** False for an app that accepts scrolling but does not move, as Instagram did. */
+    var moves = true
+    var place = 0
+    override fun scroll(direction: Direction, done: (Boolean) -> Unit) {
+        val worked = record("scroll ${direction.name}")
+        if (worked && moves) place++
+        done(worked)
+    }
+    override fun layout(): Any? = place.takeIf { canRead }
     override fun takeScreenshot() = record("screenshot")
-    override fun press(key: GlobalKey) = record("press ${key.name}")
+    var onPress: () -> Unit = {}
+    override fun press(key: GlobalKey) = record("press ${key.name}").also { if (it) onPress() }
 }
 
 /** A phone, its engine, and shortcuts to talk to it. */
@@ -219,6 +233,18 @@ internal class Bench(
         }
     }
 
+    /** Lets [milliseconds] pass. */
+    fun pass(milliseconds: Long) {
+        val end = time + milliseconds
+        while (true) {
+            val next = waiting.filter { it.first <= end }.minByOrNull { it.first } ?: break
+            waiting -= next
+            time = maxOf(time, next.first)
+            next.second()
+        }
+        time = end
+    }
+
     private var savedMemories: String? = null
     val memories = Memories({ savedMemories }, { savedMemories = it })
 
@@ -233,7 +259,9 @@ internal class Bench(
         { onStopped() },
     )
 
-    private fun screenControl() = ScreenControl(gate(), screen, { store.stopped }, ::later)
+    private fun screenControl() = ScreenControl(
+        gate(), screen, { store.stopped }, { locked }, phone::openApp, ::later,
+    )
     private fun notificationControl() = NotificationControl(gate(), notifications)
     private fun later(delay: Long, step: () -> Unit) {
         waiting += time + delay to step
