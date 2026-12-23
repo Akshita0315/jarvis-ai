@@ -71,7 +71,7 @@ class ListenTest(unittest.TestCase):
         self.google = mock.Mock(return_value="open notepad")
         for patch in (
             mock.patch.object(assistant, "VOICE_CHECK", self.checker),
-            mock.patch.object(assistant, "record", lambda: tone(1)),
+            mock.patch.object(assistant, "record", lambda early: tone(1)),
             mock.patch.object(assistant, "speak", self.said.append),
             mock.patch.object(
                 assistant.recognizer, "recognize_google", self.google),

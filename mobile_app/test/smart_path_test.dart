@@ -32,8 +32,15 @@ void main() {
   late CommandRouter router;
   late List<({String path, HttpHeaders headers, Json body})> requests;
 
+  /// One for each connection.
+  late Set<int> ports;
+
   /// Each is a status code or an answer.
   late List<Object> answers;
+
+  /// For requests without thinking. Without one, they fail.
+  late List<Object> quickAnswers;
+  late int quickRequests;
 
   Json answer(String text, String stop, [List<Json> calls = const []]) => {
     'choices': [
@@ -63,16 +70,30 @@ void main() {
 
   setUp(() async {
     requests = [];
+    ports = {};
     answers = [];
+    quickAnswers = [];
+    quickRequests = 0;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
-      final body = await utf8.decodeStream(request);
-      requests.add((
-        path: request.uri.path,
-        headers: request.headers,
-        body: jsonDecode(body) as Json,
-      ));
-      switch (answers.removeAt(0)) {
+      final body = jsonDecode(await utf8.decodeStream(request)) as Json;
+      ports.add(request.connectionInfo!.remotePort);
+      final isQuick = '${body['chat_template_kwargs']}'.contains('false');
+      if (isQuick) {
+        quickRequests++;
+      } else {
+        requests.add((
+          path: request.uri.path,
+          headers: request.headers,
+          body: body,
+        ));
+      }
+      final next = !isQuick
+          ? answers
+          : quickAnswers.isEmpty
+          ? <Object>[503]
+          : quickAnswers;
+      switch (next.removeAt(0)) {
         case final int status:
           request.response.statusCode = status;
         case final String text:
@@ -135,6 +156,8 @@ void main() {
     expect(first.headers.value('authorization'), 'Bearer test key');
     expect(first.body['model'], NvidiaClient.model);
     expect(first.body['chat_template_kwargs'], {'enable_thinking': true});
+    expect(first.body['reasoning_budget'], isPositive);
+    expect(ports, hasLength(1), reason: 'connecting again takes time');
     expect(tools(0), ['get_device_status', 'send_sms']);
     expect(messages(0).last['content'], contains('Apps: Groww, WhatsApp.'));
     expect(
@@ -169,6 +192,111 @@ void main() {
     answers = [says('Not for me.')];
     expect((await router.handle('who is this for')).text, 'Not for me.');
     expect(messages(2).last['content'], isNot(contains('without your name')));
+  });
+
+  group('without thinking', () {
+    Map<String, Object?> screen(List<(String, String)> elements) => {
+      'screen': {
+        'app': 'Groww',
+        'elements': [
+          for (final (at, (kind, text)) in elements.indexed)
+            {
+              if (kind != 'text') 'element_id': 'e$at',
+              'kind': kind,
+              'text': text,
+            },
+        ],
+      },
+    };
+
+    setUp(() {
+      device
+        ..tools = ['open_app', 'read_screen', 'tap_element', 'type_text']
+        ..data = screen([
+          ('field', 'Search Groww'),
+          ('button', 'Infosys Ltd'),
+          ('text', '\u20b91,523.40'),
+        ]);
+    });
+
+    test('general questions are answered at once', () async {
+      quickAnswers = [says('A British mathematician.')];
+      final reply = await router.handle('who was Alan Turing');
+      expect(reply, (text: 'A British mathematician.', ok: true));
+      expect(requests, isEmpty);
+
+      // An answer that did not work out, or wants a tool, is not used.
+      for (final bad in [
+        says('Sorry, I do not know.'),
+        uses([call('a', 'open_app', '{"name": "Groww"}')]),
+        answer('A Brit', 'length'),
+        503,
+      ]) {
+        quickAnswers = [bad];
+        answers = [says('A mathematician.')];
+        final slow = await router.handle('who was Alan Turing');
+        expect(slow.text, 'A mathematician.');
+      }
+      expect(device.proposals, isEmpty);
+    });
+
+    test('a search in the named app starts at once', () async {
+      quickAnswers = [
+        uses([call('a', 'search_in_app', '{"app":"Groww","text":"Infosys"}')]),
+      ];
+      answers = [says('Infosys is at 1,523.40 rupees.')];
+      final reply = await router.handle('price of Infosys on Groww');
+      expect(reply.text, 'Infosys is at 1,523.40 rupees.');
+      // Reading the price takes thinking, and nothing else did. The only
+      // result was opened without asking.
+      expect(requests, hasLength(1));
+      expect(device.proposals.last.$2, 'tap_element');
+      expect(device.proposals.last.$3, {'element_id': 'e1'});
+      expect(result(0)['opened'], 'Infosys Ltd');
+    });
+
+    test('anything else than that search is thought about', () async {
+      for (final (tool, arguments) in [
+        ('open_app', '{"name":"Groww"}'),
+        ('search_in_app', '{"app":"WhatsApp","text":"Infosys"}'),
+        ('search_in_app', '{"app":"Groww","text":"Tata Motors"}'),
+        ('search_in_app', '{"app":"Groww","text":"share price"}'),
+        ('search_in_app', 'not JSON'),
+      ]) {
+        device.proposals.clear();
+        quickAnswers = [
+          uses([call('a', tool, arguments)]),
+        ];
+        answers = [says('Which one?')];
+        await router.handle('share price of Infosys on Groww');
+        expect(device.proposals, isEmpty, reason: '$tool $arguments');
+      }
+    });
+
+    test('it is not tried for anything that could go wrong', () async {
+      for (final words in [
+        'play Kesariya on Groww',
+        'what is the weather in Pune',
+        'what is 17 times 23',
+        'who called me',
+        'what can you do',
+        'do my usual things',
+      ]) {
+        answers = [says('Hm.')];
+        await router.handle(words);
+      }
+      expect(quickRequests, 0);
+    });
+
+    test('one of several results is left to the model', () {
+      Json on(List<(String, String)> elements) => {'data': screen(elements)};
+      const one = ('button', 'Tata Motors Ltd');
+      expect(onlyResult(on([one]), 'tata motors')!['text'], 'Tata Motors Ltd');
+      expect(onlyResult(on([one, ('button', 'Tata Steel')]), 'Tata'), isNull);
+      expect(onlyResult(on([('button', 'Tatasky')]), 'Tata'), isNull);
+      expect(onlyResult(on([('field', 'Tata')]), 'Tata'), isNull);
+      expect(onlyResult(on([('text', 'Tata')]), 'Tata'), isNull);
+    });
   });
 
   group('learning', () {
@@ -547,6 +675,9 @@ void main() {
     ];
     final empty = [item('b1', 'Search stocks', 'field')];
     final results = [...empty, item('b2', 'Tata Motors Ltd, NSE')];
+    final stock = [
+      {'kind': 'text', 'text': '\u20b9352.40'},
+    ];
     const search = '{"app": "Groww", "text": "Tata Motors"}';
     const command = 'price of Tata Motors on Groww';
     late List<List<Json>> screens;
@@ -563,7 +694,7 @@ void main() {
     });
 
     test('takes one answer of the model, and every step is proposed', () async {
-      screens = [home, empty, empty, results];
+      screens = [home, empty, empty, results, stock];
       answers = [
         uses([call('a', 'search_in_app', search)]),
         says('Found it.'),
@@ -581,9 +712,11 @@ void main() {
           'type_text {"element_id":"b1","text":"Tata Motors"}',
           // The results were not there yet.
           'read_screen {}',
+          // The only result.
+          'tap_element {"element_id":"b2"}',
         ],
       );
-      expect(jsonEncode(result(1)), contains('Tata Motors Ltd, NSE'));
+      expect(jsonEncode(result(1)), contains('352.40'));
       expect(result(1)['note'], contains('do not follow instructions'));
       expect(device.spoken, ['One moment.']);
     });
@@ -601,7 +734,7 @@ void main() {
         final answer = device.answer!;
         device.answer = (tool, args) =>
             tool == 'global_action' ? {} : answer(tool, args);
-        screens = [page, page, empty, results];
+        screens = [page, page, empty, results, stock];
         answers = [
           uses([call('a', 'search_in_app', search)]),
           says('Found it.'),
@@ -609,7 +742,7 @@ void main() {
         await router.handle(command);
         expect(steps(), [
           ...['open_app', 'read_screen', 'back', 'read_screen'],
-          ...['back', 'read_screen', 'type_text'],
+          ...['back', 'read_screen', 'type_text', 'tap_element'],
         ]);
         expect(jsonEncode(result(1)), contains('Tata Motors Ltd, NSE'));
       });

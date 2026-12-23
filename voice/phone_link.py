@@ -20,6 +20,7 @@ import json
 import platform
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -52,7 +53,7 @@ LONGEST_SCROLLING = 30 * 60
 # Worth a line on the screen, to see where the time goes.
 SLOW = 5
 CONFIRM = 15
-POLL = 0.3
+POLL = 0.1
 
 # Firebase takes messages of up to 4 KB.
 LONGEST = 3500
@@ -278,6 +279,7 @@ class PhoneLink:
             saved["account"], saved["database"])
         self._last_time = 0
         self._scrolls_until = 0
+        self._cleaning = None
 
     @property
     def is_scrolling(self):
@@ -362,7 +364,10 @@ class PhoneLink:
             self._send(command, "end")
             raise
         finally:
-            self._forget(command)
+            # Nobody should have to wait for the cleaning up.
+            self._cleaning = threading.Thread(
+                target=self._forget, args=(command,))
+            self._cleaning.start()
 
     def _forget(self, command):
         try:

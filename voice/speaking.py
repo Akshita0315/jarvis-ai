@@ -38,7 +38,22 @@ def sound_of(text):
     # 16: the text is not XML, whatever it contains.
     voice.Speak(text, 16)
 
-    return np.frombuffer(bytes(memory.GetData()), dtype=np.int16)
+    return without_silence(
+        np.frombuffer(bytes(memory.GetData()), dtype=np.int16))
+
+
+def without_silence(sound):
+    """Windows adds 0.7 seconds of silence at the end, before JARVIS could
+    listen again. A tenth of a second stays on both sides."""
+
+    loud = np.flatnonzero(np.abs(sound.astype(np.int32)) > 50)
+
+    if not len(loud):
+        return sound
+
+    spare = SAMPLE_RATE // 10
+
+    return sound[max(0, loud[0] - spare):loud[-1] + spare]
 
 
 # --------------------------------------------------

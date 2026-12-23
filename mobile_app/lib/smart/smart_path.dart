@@ -311,6 +311,15 @@ class SmartPath {
     var hasChecked = false;
     // What the first page of an app shows is often about something else.
     var isFirstPage = lookedUp && seen == null;
+    final app = named ?? stillIn;
+    // "And Infosys" after a price is about a price as well.
+    final about = stillIn != null && last != null && goesOn(request.words)
+        ? '${last.words} ${request.words}'
+        : request.words;
+    final mayBeQuick =
+        seen == null &&
+        !isAnswer &&
+        (app == null ? isGeneral(request.words) : _looksUp.hasMatch(about));
     var hasSaidWait = false;
     void sayWait() {
       if (!hasSaidWait) onProgress?.call('One moment.');
@@ -320,11 +329,12 @@ class SmartPath {
     try {
       for (var step = 0; step < _mostSteps; step++) {
         calls++;
-        final answer = await _client.send(
-          key,
-          messages: messages,
-          tools: tools,
-        );
+        final quick = step == 0 && mayBeQuick
+            ? await _client.quick(key, messages: messages, tools: tools)
+            : null;
+        final answer = quick != null && _isSafe(quick, app, about)
+            ? quick
+            : await _client.send(key, messages: messages, tools: tools);
         // Anything else was cut off, and must not be acted on.
         if (answer.stopReason != 'stop' && answer.stopReason != 'tool_calls') {
           return (text: unfinished.message, ok: false);
@@ -384,7 +394,12 @@ class SmartPath {
         for (final call in answer.calls) {
           if (call.name == _searchInApp) sayWait();
           final (result, over) = call.name == _searchInApp
-              ? await _search(session, call, names)
+              ? await _search(
+                  session,
+                  call,
+                  names,
+                  opensResult: app != null && _aboutPrice.hasMatch(about),
+                )
               : await _run(session, call, names);
           if (over != null) return (text: over, ok: false);
           final json = jsonEncode(result);
@@ -406,6 +421,57 @@ class SmartPath {
       return (text: problem.message, ok: false);
     }
   }
+
+  static final _aboutPrice = RegExp(
+    r'\b(?:prices?|rates?|costs?|how much|shares?|stocks?)\b',
+    caseSensitive: false,
+  );
+  static final _looksUp = RegExp(
+    '${_aboutPrice.pattern}|\\b(?:find|search|look (?:up|for))\\b',
+    caseSensitive: false,
+  );
+
+  /// Names no particular thing, so a search for it finds something else.
+  static final _nothingNamed = RegExp(
+    r'^(?:(?:the|my|share|stock|market|price|rate|cost|today|all|top)s? ?)*$',
+  );
+
+  /// Whether a quick answer can be used. It must be a search in the right app
+  /// for something that the user said, which does no harm, or a plain answer
+  /// to a general question.
+  static bool _isSafe(AiMessage answer, String? app, String about) {
+    if (app == null) {
+      return answer.stopReason == 'stop' &&
+          answer.calls.isEmpty &&
+          answer.text.isNotEmpty &&
+          !_unsure.hasMatch(answer.text);
+    }
+    if (answer.stopReason != 'tool_calls' || answer.calls.length != 1) {
+      return false;
+    }
+    final call = answer.calls.single;
+    if (call.name != _searchInApp) return false;
+    try {
+      if (jsonDecode(call.arguments) case {
+        'app': final String where,
+        'text': final String text,
+      }) {
+        final what = _plain(text);
+        return _plain(where) == _plain(app) &&
+            !_nothingNamed.hasMatch(what) &&
+            ' ${_plain(about)} '.contains(' $what ');
+      }
+    } on FormatException {
+      // Not usable.
+    }
+    return false;
+  }
+
+  static final _unsure = RegExp(
+    r"\b(?:cannot|can't|unable|sorry|not sure|do not know|don't know|"
+    r'as of my)\b',
+    caseSensitive: false,
+  );
 
   /// What the model is told about [call]. The second value is set when the
   /// command is over, and says why.
@@ -467,8 +533,9 @@ class SmartPath {
   Future<(Map<String, Object?>, String?)> _search(
     String session,
     AiCall call,
-    Set<String> names,
-  ) async {
+    Set<String> names, {
+    required bool opensResult,
+  }) async {
     Object? input;
     try {
       input = jsonDecode(call.arguments);
@@ -536,7 +603,16 @@ class SmartPath {
       await Future<void>.delayed(_loading);
       last = await step('read_screen');
     }
-    return last;
+    if (!opensResult || last.$1['status'] != 'done') return last;
+    final result = onlyResult(last.$1, text);
+    if (result == null) return last;
+    // Nothing to choose from, so the model need not be asked.
+    final page = await step('tap_element', {
+      'element_id': result['element_id'],
+    });
+    if (page.$2 != null) return page;
+    if (page.$1['status'] != 'done') return last;
+    return ({...page.$1, 'opened': result['text']}, null);
   }
 
   static const _days = [
@@ -597,6 +673,41 @@ bool showsResult(Map<String, Object?> result, String text) {
   return _elements(result).any(
     (one) => one['kind'] != 'field' && _plain('${one['text']}').contains(first),
   );
+}
+
+/// The entry for [text] on the screen in [result], if there is exactly one.
+Map<String, Object?>? onlyResult(Map<String, Object?> result, String text) {
+  final name = _plain(text);
+  final found = _elements(result).where((one) {
+    final label = _plain('${one['text']}');
+    return one['element_id'] != null &&
+        one['kind'] != 'field' &&
+        (label == name || label.startsWith('$name '));
+  }).toList();
+  return name.isNotEmpty && found.length == 1 ? found.single : null;
+}
+
+/// Whether [words] ask for something that is generally known, such as "who was
+/// Alan Turing". Not when it may change, needs the phone or takes a calculation.
+bool isGeneral(String words) {
+  final said = words.toLowerCase().trim();
+  return RegExp(
+        r"^(?:(?:who|what|where|when|why|how|which)(?:'s)?|explain|define|"
+        r'describe|tell me (?:about|who|what|why|how|when|where))\b',
+      ).hasMatch(said) &&
+      !RegExp(
+        // It changes.
+        r'\d|\b(?:price|rate|cost|weather|temperature|rain|news|score|match|'
+        r'win|won|winning|today|now|tonight|tomorrow|yesterday|latest|current|'
+        r'currently|recent|live|stock|share|market|traffic|time|date|day|open|'
+        // It is about the user, their phone or JARVIS.
+        r'i|my|mine|we|our|you|your|phone|screen|battery|alarm|timer|calendar|'
+        r'meeting|message|messages|whatsapp|notification|notifications|call|'
+        r'called|contact|playing|song|app|'
+        // It asks for more than an answer.
+        r'play|send|turn|set|search|find|start|stop|remind|remember|scroll|'
+        r'plus|minus|times|divided|percent|multiplied)\b',
+      ).hasMatch(said);
 }
 
 /// Whether [words] only make sense after the last command, as in "and Infosys".

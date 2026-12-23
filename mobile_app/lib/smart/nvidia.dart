@@ -32,6 +32,17 @@ class NvidiaClient {
   static const model = 'nvidia/nemotron-3.5-lightning-30b-a3b';
   static const _connectTime = Duration(seconds: 8);
 
+  /// How many words' worth the model may think before it answers. Without a
+  /// limit it sometimes goes on for 10 seconds, and is not more often right.
+  static const _mostThinking = 160;
+
+  /// A quick answer that takes longer than this is not quick.
+  static const _quickTime = Duration(seconds: 4);
+
+  /// Kept open between requests: connecting takes about half a second, and one
+  /// command can need six requests.
+  HttpClient? _open;
+
   /// A command ends by itself after 60 seconds without a step.
   static const _longest = Duration(seconds: 50);
 
@@ -45,6 +56,30 @@ class NvidiaClient {
     ],
   });
 
+  /// An answer without thinking first, in about a third of the time. Null when
+  /// that did not work. Only for what the caller can check: without thinking,
+  /// this model makes up prices and picks wrong tools.
+  Future<AiMessage?> quick(
+    String key, {
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+  }) async {
+    try {
+      return _read(
+        await _request(key, {
+          'model': model,
+          'max_tokens': 400,
+          'temperature': 0.2,
+          'chat_template_kwargs': {'enable_thinking': false},
+          'messages': messages,
+          if (tools.isNotEmpty) 'tools': tools,
+        }, _quickTime),
+      );
+    } on AiProblem {
+      return null;
+    }
+  }
+
   /// Returns the answer to [messages], in the format of OpenAI's chat API.
   Future<AiMessage> send(
     String key, {
@@ -57,6 +92,7 @@ class NvidiaClient {
       'temperature': 0.2,
       // Without it, this model makes up prices instead of looking them up.
       'chat_template_kwargs': {'enable_thinking': true},
+      'reasoning_budget': _mostThinking,
       'messages': messages,
       if (tools.isNotEmpty) 'tools': tools,
     };
@@ -70,24 +106,38 @@ class NvidiaClient {
     }
   }
 
-  Future<Object?> _request(String key, Map<String, Object?> body) async {
-    final client = HttpClient()..connectionTimeout = _connectTime;
+  Future<Object?> _request(
+    String key,
+    Map<String, Object?> body, [
+    Duration longest = _longest,
+  ]) async {
+    final wasOpen = _open != null;
+    final client = _open ??= HttpClient()
+      ..connectionTimeout = _connectTime
+      ..idleTimeout = const Duration(minutes: 2);
     try {
-      return await _post(client, key, body).timeout(_longest);
+      return await _post(client, key, body).timeout(longest);
     } on IOException {
+      _close(client);
+      // The other side closes a connection that was not used for a while.
+      if (wasOpen) return _request(key, body, longest);
       throw const AiProblem(
         'I cannot reach the language model. Check your internet connection.',
         canRetry: true,
       );
     } on TimeoutException {
+      _close(client);
       // Waiting as long again would leave the user in silence.
       throw const AiProblem('That took too long. Please try again.');
     } on FormatException {
       // For example a key with characters that no header may have.
       throw unfinished;
-    } finally {
-      client.close(force: true);
     }
+  }
+
+  void _close(HttpClient client) {
+    client.close(force: true);
+    if (identical(_open, client)) _open = null;
   }
 
   Future<Object?> _post(
@@ -106,6 +156,8 @@ class NvidiaClient {
     request.add(utf8.encode(jsonEncode(body)));
     final response = await request.close();
     if (response.statusCode != HttpStatus.ok) {
+      // Otherwise the connection could not be used again.
+      await response.drain<void>();
       throw _problem(response.statusCode);
     }
     return jsonDecode(await utf8.decodeStream(response));

@@ -3,12 +3,14 @@ import os
 import time
 import traceback
 
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from bson import ObjectId
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException
-from openai import OpenAI
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from httpx import Limits
+from openai import DefaultHttpxClient, OpenAI
 from pydantic import BaseModel, Field
 
 from backend.learning import corrections_like
@@ -41,6 +43,10 @@ client = OpenAI(
     api_key=NVIDIA_API_KEY,
     base_url="https://integrate.api.nvidia.com/v1",
     timeout=60.0,
+    # Kept open between two questions, because connecting takes 0.4 seconds.
+    http_client=DefaultHttpxClient(
+        limits=Limits(max_keepalive_connections=5, keepalive_expiry=300),
+    ),
 )
 
 MODEL = os.getenv(
@@ -50,6 +56,8 @@ MODEL = os.getenv(
 
 MAX_RETRIES = 3
 
+READERS = ThreadPoolExecutor(max_workers=6)
+
 
 # --------------------------------------------------
 # REQUEST MODELS
@@ -58,6 +66,9 @@ MAX_RETRIES = 3
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=10000)
     session_id: str | None = Field(default=None, max_length=128)
+
+    # Whether the reply is read aloud.
+    spoken: bool = False
 
 
 class MemoryRequest(BaseModel):
@@ -222,7 +233,17 @@ def delete_memory(memory_id: str):
 # JARVIS PERSONALITY AND SYSTEM INSTRUCTIONS
 # --------------------------------------------------
 
-def build_system_instruction(memory_context: str, corrections: str = ""):
+SPOKEN = """
+SPOKEN REPLY:
+- This reply is read aloud, and the user waits until it ends.
+- Answer in one to three short sentences, without lists, markdown or links.
+- Give a longer answer only when the user asks for details.
+"""
+
+
+def build_system_instruction(
+    memory_context: str, corrections: str = "", spoken: bool = False
+):
 
     return f"""
 You are JARVIS, an advanced personal AI assistant.
@@ -282,7 +303,7 @@ SAVED USER MEMORIES:
 
 EARLIER CORRECTIONS BY THE USER:
 {corrections if corrections else "None for this message."}
-"""
+{SPOKEN if spoken else ""}"""
 
 
 # --------------------------------------------------
@@ -294,12 +315,25 @@ def get_memory_context():
     return "\n".join(f"- {memory}" for memory in get_memories())
 
 
+def save_later(session_id: str, message: str, reply: str):
+
+    try:
+
+        save_conversation(session_id, message, reply)
+
+    except Exception as error:
+
+        # The user has the answer. Only the next one may not know of it.
+        print(f"Conversation save error: {error}")
+        traceback.print_exc()
+
+
 # --------------------------------------------------
 # CHAT WITH JARVIS
 # --------------------------------------------------
 
 @router.post("/chat")
-def chat_with_jarvis(request: ChatRequest):
+def chat_with_jarvis(request: ChatRequest, background: BackgroundTasks):
 
     message = request.message.strip()
 
@@ -338,13 +372,18 @@ def chat_with_jarvis(request: ChatRequest):
 
     try:
 
-        conversation_history = get_conversation_history(
-            session_id
+        # At the same time, because each is a trip to the database.
+        history, memory, corrected = (
+            READERS.submit(get_conversation_history, session_id),
+            READERS.submit(get_memory_context),
+            READERS.submit(corrections_like, message),
         )
 
-        memory_context = get_memory_context()
+        conversation_history = history.result()
 
-        corrections = corrections_like(message)
+        memory_context = memory.result()
+
+        corrections = corrected.result()
 
         conversation_history.append({
             "role": "user",
@@ -368,6 +407,7 @@ def chat_with_jarvis(request: ChatRequest):
     system_instruction = build_system_instruction(
         memory_context,
         corrections,
+        request.spoken,
     )
 
     nvidia_messages = [
@@ -518,23 +558,8 @@ def chat_with_jarvis(request: ChatRequest):
     # SAVE CONVERSATION
     # --------------------------------------------------
 
-    try:
-
-        save_conversation(
-            session_id,
-            message,
-            assistant_reply
-        )
-
-    except Exception as error:
-
-        print(f"Conversation save error: {error}")
-        traceback.print_exc()
-
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to save conversation.",
-        )
+    # After the reply is sent, so that nobody waits for it.
+    background.add_task(save_later, session_id, message, assistant_reply)
 
     # --------------------------------------------------
     # RETURN RESPONSE

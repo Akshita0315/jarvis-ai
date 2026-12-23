@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from voice import speaking
 from voice.speaking import FRAME, SAMPLE_RATE, Interruption, NameWatch, Playback
 
 CLIPS = Path(__file__).parents[1] / (
@@ -96,6 +97,17 @@ class InterruptionTest(unittest.TestCase):
         self.assertFalse(playback.next(FRAME).any())
         playback.resume()
         self.assertEqual(playback.next(FRAME)[0], last - SAMPLE_RATE // 2 + 1)
+
+
+class SoundTest(unittest.TestCase):
+    def test_silence_around_the_words_is_cut(self):
+        sound = np.concatenate([
+            np.zeros(4000), np.full(8000, 900), np.zeros(3000),
+            np.full(8000, -900), np.zeros(12000)]).astype(np.int16)
+        self.assertEqual(
+            len(speaking.without_silence(sound)), 1600 + 19000 + 1600 - 1)
+        quiet = np.zeros(100, np.int16)
+        self.assertEqual(len(speaking.without_silence(quiet)), 100)
 
 
 class NameWatchTest(unittest.TestCase):

@@ -148,6 +148,7 @@ In the app, allow **Notification access** and **Photos** (choose "Allow all"). I
 ## Learning
 
 - [ ] Ask for the price of three different stocks in the same app. The fourth is clearly faster, and the price is right.
+- [ ] Ask "who was Alan Turing": the answer starts after about two seconds. Ask for the weather or "who called me": not answered from memory.
 - [ ] Open **Jarvis memory**: the macro is listed. Delete it: the next price takes the longer way again.
 - [ ] Ask for something in the wrong app, then say "no, I meant" and the right one: it does that, without the whole command again.
 - [ ] Set the volume to about the same level three times: JARVIS asks once whether to remember it. Say "no": it never asks again.

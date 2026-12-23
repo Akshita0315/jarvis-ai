@@ -145,6 +145,8 @@ class PhoneLinkTest(unittest.TestCase):
         self.link = pl.PhoneLink(saved, self.phone)
         self.is_done = self.link.run(
             words, self.said.append, lambda: self.heard.pop(0), **more)
+        if self.link._cleaning:
+            self.link._cleaning.join()
         return self.phone
 
     def test_a_command_and_its_reply(self):
@@ -609,7 +611,7 @@ class AssistantTest(unittest.TestCase):
                 assistant.ctypes.windll.kernel32.CloseHandle(
                     assistant.ctypes.c_void_p(assistant.ONLY_COPY))
 
-    def record(self, *levels):
+    def record(self, *levels, early=None):
         """Records from a microphone that hears these levels, 0.1 s each."""
 
         frames = [np.full((1600, 1), level, dtype=np.int16) for level in levels]
@@ -618,7 +620,7 @@ class AssistantTest(unittest.TestCase):
             lambda count: (frames.pop(0), False))
         with mock.patch.object(assistant.sd, "InputStream", return_value=stream), \
                 mock.patch.object(assistant, "ROOM_NOISE", None):
-            return assistant.record()
+            return assistant.record(early=early)
 
     def test_words_said_at_once_are_not_lost(self):
         spoken = [2000] * 6
@@ -627,6 +629,54 @@ class AssistantTest(unittest.TestCase):
         heard = self.record(50, 60, *spoken, *quiet)
         self.assertEqual(int((heard == 2000).sum()) // 1600, 6)
         self.assertIsNone(self.record(*[600] * 5, *[700] * 90))
+
+    def test_words_are_worked_out_during_the_silence(self):
+        spoken, seconds = [2000] * 6, lambda sound: len(sound) / 16000
+
+        def hears(command, *levels):
+            """How long it recorded, and how often it asked for the words."""
+            understand = mock.Mock(return_value=((0.9, 1), Verdict.MATCH, command))
+            early = assistant.EarlyHearing(understand)
+
+            class Now:
+                def __init__(self, target, daemon):
+                    self.start = target
+            with mock.patch.object(assistant.threading, "Thread", Now):
+                sound = self.record(*levels, early=early)
+            self.assertEqual(early.result(sound)[2], command)
+            return round(seconds(sound), 1), understand.call_count
+
+        start = [50] * 5
+        # 0.5 s before the words, which may be the start of them, then 0.6 s.
+        whole, count = hears("open notepad", *start, *spoken, *[50] * 90)
+        self.assertEqual(count, 1)
+        # An unfinished sentence gets the full time.
+        longer, _ = hears("remind me to", *start, *spoken, *[50] * 90)
+        self.assertEqual(round(longer - whole, 1), 0.3)
+        # After a pause, only everything together counts.
+        _, count = hears("open notepad and paint", *start, *spoken, *[50] * 5,
+                         *spoken, *[50] * 90)
+        self.assertEqual(count, 2)
+
+    def test_slow_recognition_never_makes_the_wait_longer_than_before(self):
+        early = assistant.EarlyHearing(lambda audio: None)
+        with mock.patch.object(assistant.threading, "Thread"):
+            sound = self.record(*[50] * 5, *[2000] * 6, *[50] * 90, early=early)
+        quiet = int((sound[-1600 * 14:] == 50).sum()) // 1600
+        self.assertEqual(quiet, 11)
+
+    def test_other_voices_never_reach_google(self):
+        self.check.score.return_value = (0.1, 1)
+        with mock.patch.object(assistant.recognizer, "recognize_google") as google:
+            for verdict in (Verdict.OTHER, Verdict.UNSURE):
+                self.check.judge.return_value = verdict
+                self.assertEqual(
+                    assistant.understand(np.zeros(1600, np.int16))[1:], (verdict, None))
+            google.assert_not_called()
+            self.check.judge.return_value = Verdict.MATCH
+            google.return_value = "open notepad "
+            self.assertEqual(
+                assistant.understand(np.zeros(1600, np.int16))[2], "open notepad")
 
     def test_nothing_is_sent_without_a_link_or_a_known_voice(self):
         for name in ("PHONE", "VOICE_CHECK"):

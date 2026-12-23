@@ -247,10 +247,87 @@ def listen_for_wake_word():
 # AUTOMATIC SPEECH DETECTION
 # --------------------------------------------------
 
-def record(is_over=lambda: False):
+class EarlyHearing:
+    """Works out what was said while record() still waits for the silence.
+
+    A pause of a third of a second may be the end. If the user goes on, the
+    result is thrown away, and the next pause starts a new one.
+    """
+
+    # So that somebody who often pauses does not cause endless requests.
+    MOST = 4
+
+    def __init__(self, understand):
+        self._understand = understand
+        self._work = None
+        self._count = 0
+
+    def pause(self, audio):
+
+        if self._count >= self.MOST:
+            return
+
+        self._count += 1
+
+        # Bound here, because a later pause replaces it.
+        work = self._work = {"done": threading.Event()}
+
+        def run():
+
+            try:
+                work["result"] = self._understand(audio)
+            except Exception as error:
+                work["error"] = error
+            finally:
+                work["done"].set()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def goes_on(self):
+
+        self._work = None
+
+    def is_ready(self):
+        """Whether waiting any longer has no use."""
+
+        work = self._work
+
+        if work is None or not work["done"].is_set():
+            return False
+
+        command = work["result"][2] if "result" in work else None
+
+        # "Remind me to" is hardly the whole command.
+        return not (command and UNFINISHED.search(command))
+
+    def result(self, audio):
+        """What was understood. Works it out now if nothing is on its way."""
+
+        work = self._work
+
+        if work is None:
+            return self._understand(audio)
+
+        work["done"].wait()
+
+        if "error" in work:
+            raise work["error"]
+
+        return work["result"]
+
+
+UNFINISHED = re.compile(
+    r"\b(?:and|or|but|to|the|a|an|on|in|at|of|for|with|that|saying|my|from"
+    r"|is|by|about)$",
+    re.IGNORECASE
+)
+
+
+def record(is_over=lambda: False, early=None):
     """Record until silence. None when nobody spoke.
 
-    Raises Interrupted as soon as is_over() is true.
+    Raises Interrupted as soon as is_over() is true. With [early], an
+    EarlyHearing, it ends sooner once the words are known.
     """
 
     global ROOM_NOISE
@@ -262,6 +339,8 @@ def record(is_over=lambda: False):
     )
 
     SILENCE_DURATION = 1.2
+    SHORTEST_SILENCE = 0.8
+    PAUSE = 0.3
     MAX_RECORDING_DURATION = 20
     SPEECH_START_TIMEOUT = 8
 
@@ -402,11 +481,25 @@ def record(is_over=lambda: False):
 
                     silence_counter += 1
 
+                    if early and silence_counter == round(
+                        PAUSE / FRAME_DURATION
+                    ):
+                        early.pause(np.concatenate(audio_frames, axis=0))
+
                 else:
 
                     silence_counter = 0
 
-                if silence_counter >= SILENCE_FRAMES:
+                    if early:
+                        early.goes_on()
+
+                if silence_counter >= SILENCE_FRAMES or (
+                    early
+                    and silence_counter >= round(
+                        SHORTEST_SILENCE / FRAME_DURATION
+                    )
+                    and early.is_ready()
+                ):
 
                     print("Speech completed.")
 
@@ -482,6 +575,33 @@ def name_was_said(audio):
     )
 
 
+def understand(audio):
+    """How the voice scored, whose it is, and the words if it is the user's.
+
+    The voice is checked before recognition, so that the speech of other
+    people is not sent to Google.
+    """
+
+    result = VOICE_CHECK and VOICE_CHECK.score(audio)
+    verdict = VOICE_CHECK.judge(result) if VOICE_CHECK else Verdict.MATCH
+
+    if verdict is not Verdict.MATCH:
+        return result, verdict, None
+
+    try:
+
+        command = recognizer.recognize_google(
+            sr.AudioData(audio.tobytes(), SAMPLE_RATE, 2),
+            language=LANGUAGE
+        )
+
+    except sr.UnknownValueError:
+
+        command = ""
+
+    return result, verdict, command.strip()
+
+
 def hear(phone_scrolls=False):
     """Listens once. Returns the user's words and how their voice scored.
 
@@ -497,15 +617,17 @@ def hear(phone_scrolls=False):
 
     try:
 
-        recorded_audio = record(watch.heard) if watch else record()
+        early = EarlyHearing(understand)
+
+        recorded_audio = (
+            record(watch.heard, early=early) if watch
+            else record(early=early)
+        )
 
         if recorded_audio is None:
             return None
 
-        # Before recognition, so that the speech of other people is
-        # not sent to Google.
-        result = VOICE_CHECK and VOICE_CHECK.score(recorded_audio)
-        verdict = VOICE_CHECK.judge(result) if VOICE_CHECK else Verdict.MATCH
+        result, verdict, command = early.result(recorded_audio)
 
         if phone_scrolls and verdict is Verdict.UNSURE:
 
@@ -522,30 +644,19 @@ def hear(phone_scrolls=False):
         if not is_users_voice(result):
             return None
 
-        audio_data = sr.AudioData(
-            recorded_audio.tobytes(),
-            SAMPLE_RATE,
-            2
-        )
+        if not command:
 
-        command = recognizer.recognize_google(
-            audio_data,
-            language=LANGUAGE
-        )
+            print("Sorry, I could not understand.")
+
+            return None
 
         print(f"You: {command}")
 
-        return command.strip(), result
+        return command, result
 
     except speaking.Interrupted:
 
         return STOP_SCROLLING, None
-
-    except sr.UnknownValueError:
-
-        print("Sorry, I could not understand.")
-
-        return None
 
     except sr.RequestError as error:
 
@@ -771,7 +882,8 @@ def ask_jarvis(message):
             BACKEND_URL,
             json={
                 "message": message,
-                "session_id": CURRENT_SESSION_ID
+                "session_id": CURRENT_SESSION_ID,
+                "spoken": True
             },
             timeout=60
         )
