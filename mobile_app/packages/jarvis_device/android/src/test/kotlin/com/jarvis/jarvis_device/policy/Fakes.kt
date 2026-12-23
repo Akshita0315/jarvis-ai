@@ -94,6 +94,38 @@ internal class FakePhone : PhoneControls {
         event: CalendarEvent, title: String, start: LocalDateTime, end: LocalDateTime,
         location: String?,
     ) = record("change ${event.id} $title $start $end $location")
+
+    var pictures = mapOf(
+        SharedKind.LATEST_PHOTO to SharedFile(7, LocalDateTime.of(2026, 12, 21, 18, 5)),
+    )
+    override fun newest(kind: SharedKind) = pictures[kind]
+    override fun share(file: SharedFile) = record("share ${file.id}")
+}
+
+internal class FakeNotifications : NotificationAccess {
+    val calls = mutableListOf<String>()
+    var all = listOf<PhoneNotification>()
+    var players = listOf<Player>()
+
+    /** Keys whose text was looked at. */
+    val reads = mutableListOf<String>()
+
+    override fun posted() = all.map { PostedNotification(it.key, it.app) }
+    override fun read(key: String): PhoneNotification? {
+        reads += key
+        return all.find { it.key == key }
+    }
+
+    override fun open(notification: PhoneNotification) {
+        calls += "open ${notification.key}"
+    }
+    override fun reply(notification: PhoneNotification, message: String) {
+        calls += "reply ${notification.key} $message"
+    }
+    override fun dismiss(notification: PhoneNotification) {
+        calls += "dismiss ${notification.key}"
+    }
+    override fun players() = players
 }
 
 /** A screen in WhatsApp, until a test changes it. */
@@ -137,6 +169,7 @@ internal class Bench(
 ) : Confirmer {
     val phone = FakePhone()
     val screen = FakeScreen()
+    val notifications = FakeNotifications()
     val asked = mutableListOf<Confirmation>()
     val replies = mutableListOf<Reply>()
     var dismissed = 0
@@ -167,8 +200,8 @@ internal class Bench(
     }
 
     val engine = PolicyEngine(
-        store, log, Resolver(gate(), phone) { locked },
-        this, ActionRunner(phone, screenControl()) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
+        store, log, Resolver(gate(), phone, phone) { locked }, this,
+        ActionRunner(phone, screenControl(), NotificationControl(gate(), notifications)) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
         { onStopped() },
     )
 

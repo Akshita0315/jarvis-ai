@@ -71,6 +71,12 @@
     {"tool": "scroll", "phrases": ["scroll {direction:direction}"]},
     {"tool": "take_screenshot", "phrases": ["(?:take |capture )?(?:a )?screen ?shot"]},
 
+    {"tool": "get_now_playing", "phrases": ["(?:what(?:'s| is)|which song is|what song is) (?:playing|this song|this)(?: right)?", "what (?:song|music|track) is (?:this|playing|on)", "who(?:'s| is) (?:singing|this by|the singer)"]},
+    {"tool": "list_notifications", "phrases": ["(?:read|read out|check|tell me|what are)(?: all)?(?: the| my)?(?: new| latest| unread)? (?:notifications?|messages?)", "(?:do i have|have i got|are there|did i get)(?: any)?(?: new| unread)? (?:notifications?|messages?)"]},
+    {"tool": "list_notifications", "phrases": ["(?:read|read out|check)(?: the| my)?(?: new| latest| unread)? {app:name} (?:notifications?|messages?)"]},
+    {"tool": "share_file", "args": {"which": "latest_screenshot"}, "phrases": ["share(?: the| my)?(?: last| latest| newest)? screen ?shot"]},
+    {"tool": "share_file", "args": {"which": "latest_photo"}, "phrases": ["share(?: the| my)?(?: last| latest| newest) (?:photo|picture|pic)"]},
+
     {"tool": "open_settings_panel", "phrases": ["(?:open|show|go to)(?: the| my)? {panel:panel} (?:settings|setting|panel)", "(?:turn|switch) (?:on|off)(?: the| my)? {panel:panel}", "(?:turn|switch)(?: the| my)? {panel:panel} (?:on|off)"]},
     {"tool": "open_settings_panel", "args": {"panel": "wifi"}, "phrases": ["(?:open|show)(?: the| my)? (?:wi-fi|wifi|wi fi)"]},
     {"tool": "open_settings_panel", "args": {"panel": "bluetooth"}, "phrases": ["(?:open|show)(?: the| my)? bluetooth"]},

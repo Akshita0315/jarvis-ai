@@ -7,6 +7,7 @@ import com.jarvis.jarvis_device.policy.App
 import com.jarvis.jarvis_device.policy.CalendarAccess
 import com.jarvis.jarvis_device.policy.ContactAccess
 import com.jarvis.jarvis_device.policy.Day
+import com.jarvis.jarvis_device.policy.FileAccess
 import com.jarvis.jarvis_device.policy.MediaKey
 import com.jarvis.jarvis_device.policy.Panel
 import com.jarvis.jarvis_device.policy.PhoneControls
@@ -20,7 +21,8 @@ internal class AndroidPhone(
     private val brightness: Brightness,
 ) : PhoneControls,
     ContactAccess by ContactsAndCalls(context, launcher),
-    CalendarAccess by PhoneCalendar(context) {
+    CalendarAccess by PhoneCalendar(context),
+    FileAccess by Pictures(context, launcher) {
     private val flashlight = Flashlight(context)
     private val sound = Sound(context)
     private val reminders = Reminders(context)

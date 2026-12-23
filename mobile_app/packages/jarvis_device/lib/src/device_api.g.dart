@@ -114,7 +114,7 @@ int _deepHash(Object? value) {
 enum PolicyStatus { done, dryRun, refused, failed }
 
 /// Access that the user turns on in Android's settings, not in a prompt.
-enum SpecialAccess { brightness, screen }
+enum SpecialAccess { brightness, screen, notifications }
 
 class PolicyResult {
   PolicyResult({

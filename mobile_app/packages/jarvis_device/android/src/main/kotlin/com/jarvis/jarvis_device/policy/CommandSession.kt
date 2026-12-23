@@ -42,13 +42,13 @@ internal class CommandSession(
     /** Everything Claude may propose in this command. */
     val tools: Set<String>
         get() = when {
-            mediaWasPlaying -> setOf("media_control", "set_volume")
+            mediaWasPlaying -> setOf("media_control", "set_volume", "get_now_playing")
             origin == Origin.APP -> Tools.names - Tools.needYes
             else -> Tools.names
         }
 
     fun allows(action: Action) =
-        !mediaWasPlaying || action is MediaControl || action is SetVolume
+        !mediaWasPlaying || action is MediaControl || action is SetVolume || action is GetNowPlaying
 
     fun tierOf(action: Action): Tier = when {
         action.leavesPhone && hasReadOutsideText -> Tier.CONFIRM

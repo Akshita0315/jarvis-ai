@@ -41,6 +41,9 @@ class ToolsTest {
         "tap_element" to """{"element_id":"id1"}""",
         "type_text" to """{"element_id":"id1","text":"x"}""",
         "wait_for_element" to """{"text":"x","seconds":2}""",
+        "open_notification" to """{"notification_id":"id1"}""",
+        "reply_to_notification" to """{"notification_id":"id1","message":"x"}""",
+        "dismiss_notifications" to """{"notification_ids":["id1","id2"]}""",
     )
 
     @Test fun `every tool has the catalog's tier`() {
@@ -56,7 +59,7 @@ class ToolsTest {
 
     @Test fun `the engine knows exactly the finished phone tools`() {
         val finished = catalog.values.filter {
-            it.has("tier") && it.getString("milestone") in "abde"
+            it.has("tier") && it.getString("milestone") in "abdef"
         }
         assertEquals(finished.map { it.getString("name") }.toSet(), Tools.names)
     }
@@ -79,6 +82,10 @@ class ToolsTest {
             "web_search" to """{"query":"${"a".repeat(501)}"}""",
             "send_sms" to """{"to":"mom"}""",
             "global_action" to """{"action":"power_dialog"}""",
+            "dismiss_notifications" to """{"notification_ids":[]}""",
+            "dismiss_notifications" to """{"notification_ids":"id1"}""",
+            "dismiss_notifications" to """{"notification_ids":[1]}""",
+            "share_file" to """{"which":"/sdcard/x"}""",
             "wait_for_element" to """{"text":"x","seconds":11}""",
             "list_calendar_events" to """{"start":"2026-12-22","end":"2026-12-21"}""",
             "list_calendar_events" to """{"start":"2026-01-01","end":"2026-12-31"}""",
@@ -92,8 +99,10 @@ class ToolsTest {
 
     @Test fun `actions reach the phone with the right values`() {
         val phone = FakePhone()
-        val screen = ScreenControl(AppGate(FakeStore(), { listOf() }, { setOf() }), FakeScreen(), { false }) { _, _ -> }
-        val runner = ActionRunner(phone, screen) { Bench.NOW }
+        val gate = AppGate(FakeStore(), { listOf() }, { setOf() })
+        val screen = ScreenControl(gate, FakeScreen(), { false }) { _, _ -> }
+        val runner =
+            ActionRunner(phone, screen, NotificationControl(gate, FakeNotifications())) { Bench.NOW }
         val session = CommandSession("", Origin.VOICE, "", 0)
         fun run(tool: String, arguments: String): Map<String, Any?> {
             var result: Result<Map<String, Any?>>? = null
@@ -141,13 +150,20 @@ class ToolsTest {
         assertFalse("canPerformGestures" in settings)
     }
 
+    @Test fun `new notifications are ignored until the user asks`() {
+        val service = File("src/main/kotlin/com/jarvis/jarvis_device/NotificationService.kt").readText()
+        for (event in listOf("onNotificationPosted", "onNotificationRemoved", "onNotificationRanking")) {
+            assertFalse(event, event in service)
+        }
+    }
+
     /** Catches a shortcut around the engine being added later. */
     @Test fun `only the engine can reach the phone`() {
         val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
         fun usedIn(text: String) = sources.filter { text in it.readText() }.map { it.name }.toSet()
 
         assertEquals(setOf("AndroidPhone.kt", "Safety.kt"), usedIn("AndroidPhone("))
-        for (part in listOf("ContactsAndCalls(", "PhoneCalendar(")) {
+        for (part in listOf("ContactsAndCalls(", "PhoneCalendar(", "Pictures(")) {
             val name = part.replace("ContactsAndCalls(", "People.kt").replace("(", ".kt")
             assertEquals(setOf("AndroidPhone.kt", name), usedIn(part))
         }
@@ -156,6 +172,12 @@ class ToolsTest {
         assertEquals(setOf("ScreenService.kt", "Safety.kt"), usedIn("AndroidScreen("))
         assertEquals(setOf("ScreenControl.kt", "Safety.kt"), usedIn("ScreenControl("))
         assertEquals(setOf("ActionRunner.kt"), usedIn("screen.run("))
+        assertEquals(setOf("NotificationService.kt", "Safety.kt"), usedIn("AndroidNotifications("))
+        assertEquals(setOf("NotificationControl.kt", "Safety.kt"), usedIn("NotificationControl("))
+        assertEquals(setOf("ActionRunner.kt"), usedIn("notifications.run("))
+        for (use in listOf("activeNotifications", "cancelNotification(", "addResultsToIntent(")) {
+            assertEquals(setOf("NotificationService.kt"), usedIn(use))
+        }
         for (use in listOf("performAction(", "performGlobalAction(", "rootInActiveWindow")) {
             assertEquals(setOf("ScreenService.kt"), usedIn(use))
         }

@@ -77,4 +77,15 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
     () => device.hasAccess(SpecialAccess.screen),
     () => device.openAccessSettings(SpecialAccess.screen),
   ),
+  SetupItem(
+    'Notification access',
+    'Read notifications of apps you chose in Safety, and see what is playing',
+    () => device.hasAccess(SpecialAccess.notifications),
+    () => device.openAccessSettings(SpecialAccess.notifications),
+  ),
+  SetupItem.permission(
+    'Photos',
+    'Share your newest photo or screenshot after you say yes. Allow all',
+    Permission.photos,
+  ),
 ];

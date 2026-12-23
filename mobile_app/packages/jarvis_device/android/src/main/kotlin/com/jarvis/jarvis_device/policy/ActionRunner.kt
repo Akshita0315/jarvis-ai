@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter
 internal class ActionRunner(
     private val phone: PhoneControls,
     private val screen: ScreenControl,
+    private val notifications: NotificationControl,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
     /** Reports what happened, under the names the app uses to word its reply. */
@@ -139,6 +140,11 @@ internal class ActionRunner(
                 checkNotNull(action.end), action.location ?: event.location,
             )
             mapOf("title" to (action.title ?: event.title), "start" to action.start.toString())
+        }
+        is NotificationAction -> notifications.run(action, session)
+        is ShareFile -> {
+            phone.share(checkNotNull(action.file))
+            mapOf("which" to action.which.name.lowercase())
         }
         // The backend does these, once it gets this answer.
         is GetWeather, is SaveMemory, is SearchMemories -> emptyMap()

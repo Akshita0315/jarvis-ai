@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.SEND_SMS"/>
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+    <!-- Sharing the newest photo or screenshot. The second one lets the user choose only some. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <queries>
         <!-- Lets JARVIS see which apps can be opened by name. -->
@@ -70,6 +73,19 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/screen_service"/>
+        </service>
+        <service
+            android:name=".NotificationService"
+            android:exported="false"
+            android:label="JARVIS notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+            <!-- JARVIS never needs the ones of running things, such as music or calls. -->
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="ongoing"/>
         </service>
         <receiver android:name=".StopReceiver" android:exported="false"/>
         <receiver android:name=".SmsResultReceiver" android:exported="false"/>

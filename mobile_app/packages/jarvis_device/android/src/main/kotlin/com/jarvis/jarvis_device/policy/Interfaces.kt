@@ -68,8 +68,17 @@ internal interface CalendarAccess {
     )
 }
 
+/** Finds pictures for [Resolver], which cannot open or share them. */
+internal interface FileLookup {
+    fun newest(kind: SharedKind): SharedFile?
+}
+
+internal interface FileAccess : FileLookup {
+    fun share(file: SharedFile)
+}
+
 /** Direct control of the phone. Only [ActionRunner] may use it. */
-internal interface PhoneControls : ContactAccess, CalendarAccess {
+internal interface PhoneControls : ContactAccess, CalendarAccess, FileAccess {
     fun setFlashlight(on: Boolean)
     fun status(): Map<String, Any?>
     fun getVolume(stream: Stream): Int

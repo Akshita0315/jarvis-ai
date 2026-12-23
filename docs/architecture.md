@@ -2,7 +2,7 @@
 
 Control an Android phone by voice. Common commands run on the phone with no network; everything else goes to the FastAPI backend, where Claude picks tools and the phone runs them.
 
-**Status:** milestones (a) to (e) and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Everything marked (f) is design, not code. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
+**Status:** all milestones, (a) to (f), and the policy engine are written and unit tested. Milestone (a) has been installed and opened on a phone; nothing has been through the device checklist yet. Optional voice matching is not built. What JARVIS may do, and how that is enforced, is in [guardrails.md](guardrails.md).
 
 ## Overview
 
@@ -120,6 +120,7 @@ See [guardrails.md](guardrails.md). In addition:
 
 - **After a reboot** Android 14+ will not let an app start microphone listening from the background. The user taps a notification once. The same goes for a crash.
 - **Accessibility:** Google Play restricts AccessibilityService use, and Android 17's Advanced Protection mode blocks it for apps that are not accessibility tools. This app is for personal sideloading.
+- **Notifications:** Android 15+ removes one-time codes from what apps like this one can see. JARVIS does not ask for the permission that would undo that.
 - **Wi-Fi and Bluetooth** cannot be switched directly by apps, so JARVIS opens the panel.
 - **Do Not Disturb:** on Android 15+ an app can only switch its own Do Not Disturb rule, so "off" does not end a mode the user turned on themselves.
 - **Alarms** go to the clock app, which rings at the next matching time. "9 pm tomorrow" said in the morning is therefore not accepted offline.
@@ -134,4 +135,4 @@ See [guardrails.md](guardrails.md). In addition:
 | c | Wake word, speech to text, spoken replies |
 | d | Claude tool calling, tokens, history opt-out, calls, SMS, calendar, basic spoken confirmation |
 | e | Screen control through AccessibilityService |
-| f | Notifications |
+| f | Notifications, what is playing, sharing the newest photo or screenshot |

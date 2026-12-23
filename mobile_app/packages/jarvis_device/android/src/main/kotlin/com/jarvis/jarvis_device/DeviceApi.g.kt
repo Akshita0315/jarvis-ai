@@ -213,7 +213,8 @@ enum class PolicyStatus(val raw: Int) {
 /** Access that the user turns on in Android's settings, not in a prompt. */
 enum class SpecialAccess(val raw: Int) {
   BRIGHTNESS(0),
-  SCREEN(1);
+  SCREEN(1),
+  NOTIFICATIONS(2);
 
   companion object {
     private val pigeonValues = values()

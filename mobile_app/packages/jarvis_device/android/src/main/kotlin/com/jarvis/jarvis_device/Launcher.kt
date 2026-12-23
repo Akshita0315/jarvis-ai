@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
@@ -23,6 +24,15 @@ internal fun Context.requireCanShow() {
             "needs_permission", "Allow JARVIS to display over other apps first, in JARVIS setup.",
         )
     }
+}
+
+internal fun Context.appOf(packageName: String): App {
+    val label = try {
+        packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+        packageName
+    }
+    return App(label, packageName)
 }
 
 /** Everything that works by opening another app or a settings screen. */

@@ -121,6 +121,31 @@ void main() {
         'It is 3:05 PM on Tuesday, 22 December.',
       ),
       ('place_call', {'to': 'Mom'}, 'Calling Mom.'),
+      (
+        'list_notifications',
+        {
+          'notifications': [
+            {'kind': 'text', 'from': 'Asha', 'app': 'WhatsApp', 'text': 'Hi!'},
+            {'kind': 'code', 'from': 'VM-AMAZON', 'app': 'Messages'},
+          ],
+          'more': 0,
+          'not_read': 1,
+        },
+        'You have 2 notifications. Asha in WhatsApp: Hi! You got a verification '
+            'code from VM-AMAZON. 1 other is from apps or senders I do not read.',
+      ),
+      (
+        'list_notifications',
+        {'notifications': <Object?>[], 'more': 0, 'not_read': 0},
+        'You have no new notifications.',
+      ),
+      (
+        'get_now_playing',
+        {'playing': true, 'title': 'Song', 'artist': 'Singer', 'app': 'Music'},
+        'Song by Singer, in Music.',
+      ),
+      ('get_now_playing', {'playing': false}, 'Nothing is playing.'),
+      ('dismiss_notifications', {'count': 3}, '3 notifications dismissed.'),
     ]) {
       expect(describe(tool, data), reply);
     }

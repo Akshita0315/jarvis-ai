@@ -7,6 +7,7 @@ package com.jarvis.jarvis_device.policy
 internal class Resolver(
     private val apps: AppGate,
     private val contacts: ContactLookup,
+    private val files: FileLookup,
     private val isLocked: () -> Boolean,
 ) {
     fun resolve(action: Action, session: CommandSession): Action = when (action) {
@@ -32,8 +33,30 @@ internal class Resolver(
             target = seen(action.elementId, session)
                 .also { ScreenRules.checkType(it.element, action.text) },
         )
+        is ListNotifications -> action.copy(app = action.name?.let(apps::find))
+        is OpenNotification -> action.copy(
+            target = notification(action.id, session).also {
+                if (!it.notification.canOpen) {
+                    throw ToolError("cannot_open", "That notification does not open anything.")
+                }
+            },
+        )
+        is ReplyToNotification -> action.copy(
+            target = notification(action.id, session)
+                .also { NotificationRules.checkReply(it.notification, action.message) },
+        )
+        is DismissNotifications ->
+            action.copy(targets = action.ids.map { notification(it, session) })
+        is ShareFile -> action.copy(
+            file = files.newest(action.which)
+                ?: throw ToolError("no_file", "I could not find a ${action.which.spoken}."),
+        )
         else -> action
     }
+
+    private fun notification(id: String, session: CommandSession) =
+        session.item<SeenNotification>(id)
+            ?: throw ToolError("not_found", "I need to read your notifications again first.")
 
     private fun whatsApp() = apps.find("WhatsApp").also {
         // Another app could use the name.

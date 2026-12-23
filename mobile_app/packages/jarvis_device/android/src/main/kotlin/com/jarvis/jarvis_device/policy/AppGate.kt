@@ -32,8 +32,12 @@ internal class AppGate(
         }
     }
 
+    fun isAllowed(app: App) = app.packageName in store.allowedApps && !isProtected(app)
+
+    fun isProtected(app: App) = isProtected(app, handlesPayments())
+
     fun refuseProtected(app: App) {
-        if (isProtected(app, handlesPayments())) {
+        if (isProtected(app)) {
             throw ToolError("protected_app", "${app.label} is protected, so I do not use it.")
         }
     }

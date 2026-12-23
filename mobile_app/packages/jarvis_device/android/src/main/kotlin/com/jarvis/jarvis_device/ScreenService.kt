@@ -2,7 +2,6 @@ package com.jarvis.jarvis_device
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -50,17 +49,7 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
 
     private fun root(): AccessibilityNodeInfo? = service.rootInActiveWindow
 
-    override fun currentApp(): App? = root()?.packageName?.toString()?.let(::app)
-
-    private fun app(packageName: String): App {
-        val packages = context.packageManager
-        val label = try {
-            packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString()
-        } catch (_: PackageManager.NameNotFoundException) {
-            packageName
-        }
-        return App(label, packageName)
-    }
+    override fun currentApp(): App? = root()?.packageName?.toString()?.let(context::appOf)
 
     override fun read(): Screen {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -71,7 +60,7 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
         val root = root() ?: throw ToolError("no_screen", "I cannot see the screen now.")
         val elements = mutableListOf<ScreenElement>()
         collect(root, elements, Budget(MOST_NODES), insideControl = false)
-        return Screen(app(root.packageName.toString()), root.windowId, elements)
+        return Screen(context.appOf(root.packageName.toString()), root.windowId, elements)
     }
 
     private class Budget(var nodes: Int)

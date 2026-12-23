@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
+import com.jarvis.jarvis_device.policy.NotificationControl
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import com.jarvis.jarvis_device.policy.Resolver
 import com.jarvis.jarvis_device.policy.SafetyStore
@@ -40,13 +41,14 @@ internal class Safety private constructor(private val context: Context) {
 
     val engine = PolicyEngine(
         store, log,
-        resolver = Resolver(apps, phone, isLocked),
+        resolver = Resolver(apps, phone, phone, isLocked),
         confirmer = ScreenConfirmer(context),
         runner = ActionRunner(
             phone,
             ScreenControl(apps, AndroidScreen(context), { store.stopped }) { delay, step ->
                 Handler(Looper.getMainLooper()).postDelayed(step, delay)
             },
+            NotificationControl(apps, AndroidNotifications(context)),
         ),
         isLocked = isLocked,
         uptime = SystemClock::elapsedRealtime,

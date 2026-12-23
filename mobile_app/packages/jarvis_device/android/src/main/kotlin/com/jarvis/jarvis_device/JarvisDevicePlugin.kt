@@ -60,15 +60,17 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
     override fun hasAccess(access: SpecialAccess) = when (access) {
         SpecialAccess.BRIGHTNESS -> safety.brightness.isAllowed
         SpecialAccess.SCREEN -> ScreenService.current != null
+        SpecialAccess.NOTIFICATIONS -> NotificationService.isAllowed(context)
     }
 
     override fun openAccessSettings(access: SpecialAccess) = when (access) {
         SpecialAccess.BRIGHTNESS -> safety.brightness.openPermission()
-        SpecialAccess.SCREEN -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        SpecialAccess.SCREEN -> openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        SpecialAccess.NOTIFICATIONS -> openSettings(NotificationService.settings(context))
     }
 
-    private fun openSettings(screen: String) =
-        context.startActivity(Intent(screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun openSettings(screen: Intent) =
+        context.startActivity(screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     override fun appOpened() = safety.appOpened()
     override fun isListening() = safety.isListening

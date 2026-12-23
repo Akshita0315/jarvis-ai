@@ -50,7 +50,7 @@ class SmartRequest {
 }
 
 /// Access that the user turns on in Android's settings, not in a prompt.
-enum SpecialAccess { brightness, screen }
+enum SpecialAccess { brightness, screen, notifications }
 
 @HostApi()
 abstract class JarvisDeviceApi {

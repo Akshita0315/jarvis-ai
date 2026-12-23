@@ -86,6 +86,16 @@ internal object Tools {
         "wait_for_element" to { WaitForElement(it.text("text", 200), it.int("seconds", 1..10)) },
         "take_screenshot" to { TakeScreenshot },
         "global_action" to { GlobalAction(it.choice("action")) },
+        "list_notifications" to {
+            ListNotifications(it.optional("app") { key -> it.text(key, 100) })
+        },
+        "open_notification" to { OpenNotification(it.text("notification_id", 20)) },
+        "reply_to_notification" to {
+            ReplyToNotification(it.text("notification_id", 20), it.text("message", 1000))
+        },
+        "dismiss_notifications" to { DismissNotifications(it.texts("notification_ids", 50, 20)) },
+        "get_now_playing" to { GetNowPlaying },
+        "share_file" to { ShareFile(it.choice("which")) },
     )
 
     val names: Set<String> get() = parsers.keys
@@ -94,6 +104,7 @@ internal object Tools {
     val needYes = setOf(
         "open_url", "place_call", "send_sms", "send_chat_message", "create_calendar_event",
         "update_calendar_event", "save_memory", "tap_element", "type_text",
+        "reply_to_notification", "dismiss_notifications", "share_file",
     )
 
     fun parse(tool: String, argumentsJson: String): Action {
@@ -127,8 +138,16 @@ private class Arguments(private val json: JSONObject) {
     fun int(key: String, range: IntRange) =
         (value(key) as? Int)?.takeIf { it in range } ?: throw invalid("$key is out of range")
 
-    fun text(key: String, maxLength: Int): String {
-        val text = value(key) as? String ?: throw invalid("$key must be text")
+    fun text(key: String, maxLength: Int) = text(value(key), key, maxLength)
+
+    fun texts(key: String, most: Int, maxLength: Int): List<String> {
+        val list = value(key) as? JSONArray ?: throw invalid("$key must be a list")
+        if (list.length() !in 1..most) throw invalid("$key has the wrong length")
+        return (0 until list.length()).map { text(list.get(it), key, maxLength) }.distinct()
+    }
+
+    private fun text(value: Any, key: String, maxLength: Int): String {
+        val text = value as? String ?: throw invalid("$key must be text")
         // Hidden and direction-changing characters could make the readback lie.
         if (text.isBlank() || text.length > maxLength || UNSAFE.containsMatchIn(text)) {
             throw invalid("$key is not usable text")
