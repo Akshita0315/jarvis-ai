@@ -318,6 +318,90 @@ void main() {
     );
   });
 
+  group('the last person', () {
+    Object? args(int proposal) => device.proposals[proposal].$3;
+
+    test('is known, but the model is not told who it is', () async {
+      device.data = {'to': 'Ras Gullu', 'sent': true};
+      await router.handle('message rasgulla saying the party is on');
+      device.proposals.clear();
+      answers = [
+        uses([
+          call('a', 'send_sms', '{"to": "him", "message": "Testing"}'),
+          call('b', 'send_sms', '{"to": "Her", "message": "the same message"}'),
+        ]),
+        says('Sent to him.'),
+      ];
+      await router.handle('write to that person again please');
+      expect(args(0), {'to': 'Ras Gullu', 'message': 'Testing'});
+      expect(args(1), {'to': 'Ras Gullu', 'message': 'Testing'});
+      final sent = jsonEncode(requests.first.body);
+      expect(
+        messages(0).last['content'],
+        allOf(contains(personNote), contains(messageNote)),
+      );
+      expect(sent, isNot(contains('Ras Gullu')));
+      expect(sent, isNot(contains('party')));
+    });
+
+    test('is called and messaged without a name, offline', () async {
+      device.data = {'to': 'Ras Gullu', 'sent': true};
+      await router.handle('message rasgulla saying hello');
+      device.proposals.clear();
+      await router.handle('call him');
+      await router.handle('message him saying testing Jarvis');
+      expect(args(0), {'to': 'Ras Gullu'});
+      expect(args(1), {'to': 'Ras Gullu', 'message': 'testing Jarvis'});
+      expect(requests, isEmpty);
+    });
+
+    test('is still known after a no, but not after a wrong name', () async {
+      device.failures['send_chat_message'] = 'cancelled';
+      await router.handle('message mom saying hello');
+      device.failures['send_chat_message'] = 'contact_not_found';
+      device.aiKey = null;
+      await router.handle('message nobody saying hello');
+      device.failures.clear();
+      device.data = {'to': 'Mom'};
+      await router.handle('call him');
+      expect(args(device.proposals.length - 1), {'to': 'mom'});
+    });
+
+    test('is asked for when there was none, or the phone is locked', () async {
+      device.aiKey = null;
+      final reply = await router.handle('call him');
+      expect(reply.text, contains('who you mean'));
+      expect(device.proposals, isEmpty);
+
+      device.data = {'to': 'Mom', 'sent': true};
+      await router.handle('message mom saying hello');
+      device.aiKey = 'test key';
+      device.locked = true;
+      answers = [says('Fine.')];
+      await router.handle('how are you today');
+      expect(jsonEncode(requests.single.body), isNot(contains(personNote)));
+    });
+  });
+
+  test('a command that failed can be gone on with', () async {
+    answers = [429, 429, 429, says('It is Agra.')];
+    await router.handle('where is the Taj Mahal');
+    await router.handle('proceed with the last command I gave you');
+    final before = messages(3);
+    expect(before[1]['content'], 'where is the Taj Mahal');
+    expect(before[2]['content'], startsWith(notFinished));
+  });
+
+  test('the talk is remembered for longer than a few commands', () async {
+    answers = [for (var i = 0; i < 25; i++) says('Reply $i.')];
+    for (var i = 0; i < 25; i++) {
+      await router.handle('tell me story number $i');
+    }
+    final last = jsonEncode(requests.last.body);
+    expect(last, contains('Reply 4.'));
+    expect(last, isNot(contains('Reply 3.')));
+  });
+
   test('messages sent offline are not kept for the model', () async {
     device.data = {'to': 'mom', 'sent': true};
     await router.handle('message mom saying the secret party is on');

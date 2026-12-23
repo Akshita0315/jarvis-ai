@@ -23,7 +23,7 @@ mic -> "Hey JARVIS" (openWakeWord, offline)
     -> local PC command?         system_control.py   (never reaches the LLM)
     -> otherwise                 POST http://127.0.0.1:8000/chat
                                    -> MongoDB (history, memories) + NVIDIA LLM
-    -> reply spoken by speak_text.py (Windows SAPI5)
+    -> reply spoken by speaking.py (Windows SAPI5); the user can cut in
 ```
 
 ## Setup and running
@@ -139,8 +139,11 @@ Tests use the real SDK with a fake network. They set `MONGODB_URI` themselves an
 - Audio is 16 kHz mono int16. Wake-word frames are 1280 samples with a threshold of 0.5.
 - `listen()` calibrates against background noise, waits up to 8s for speech, and stops after 1.2s of silence or 20s of audio. Recognition uses Google's Indian English (`LANGUAGE`).
 - After the wake word it stays in continuous conversation. Phrases such as "sleep" or "standby" return to wake-word mode; "stop", "exit", "quit" or "shutdown" end the program. These must match the whole phrase.
-- One `session_id` lasts for the life of the process, including through sleep.
-- `speak()` runs `speak_text.py` in a new process for each utterance, passing text on stdin. It blocks until speech finishes.
+- The `session_id` is kept in `voice/private/conversation.txt`, so the conversation with the backend goes on after a restart. "Start a new conversation" replaces it.
+- `speak()` blocks until speech finishes or the user cuts in, and returns whether they did. `speak_whole()` cannot be cut short: use it for every question that needs a yes. It runs `speak_text.py` in a new process, which is also the fallback when the microphone cannot be opened meanwhile.
+- `voice/speaking.py` makes the sound, plays it and listens in one stream, and takes JARVIS's own voice out of what it hears (`EchoCanceller`). `CutIn` says "yes" or "perhaps"; on "perhaps", JARVIS pauses for a second to hear whether somebody goes on talking. What was said over JARVIS is never recognized. The numbers were measured in simulated rooms (`tests/test_speaking.py`), not on many laptops: measure again before changing them.
+- While a command runs, "Hey JARVIS" gives it up (`NameWatch`, `Interrupted`); on the phone too, through `end`. After a cut, "stop" only means be quiet.
+- `UNANSWERED` keeps a command that got no answer, so "try again" or "proceed with the last command" repeats it. `LAST_SAID` is for "say that again".
 
 `voice/speaker_check.py`: recognises the user's voice offline (WeSpeaker ResNet34-LM, CC BY 4.0, in the git-ignored `voice/models/`). Run it as `python -m voice.speaker_check` with `learn`, `test`, `forget` or `download`.
 
@@ -191,7 +194,7 @@ Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/arc
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path.
 - `lib/router/fast_path.dart`: match, ask for what is missing, find where a contact's name ends, propose, and word the reply. Asking goes through `VoiceLoop.askMore`; an answer never counts as a yes. `command_router.dart` uses it first and the smart path otherwise.
-- `lib/smart/`: the optional language model loop. `nvidia.dart` is the HTTP client, `smart_path.dart` the tool loop, `prompt.dart` the system prompt and the note for commands heard without the wake word. Words sent to it must come from `forModel`, which holds back codes and passwords. Run tool calls only when `finish_reason` is `tool_calls`. Keep reasoning on: without it the model makes up prices. `inventedNumber` catches numbers that no tool returned, and `firstPageNote` makes the model check a number it took from an app's first page (it gave NIFTY 50 as a stock's price). `search_in_app` exists only here: it runs `open_app`, `read_screen`, `tap_element` and `type_text` without asking the model in between, and each still goes to the engine. An app opens where it was left, so it presses back until it finds a search. A follow-up such as "and Infosys" stays in the app of the last command (`goesOn`, `stillInNote`). After a question of the model, the next words skip the offline phrases (`takesAnswer`) and come with the question (`answerNote`): without it, the model greeted the user back instead of sending "hello". A new tool that returns other people's text belongs in `_outsideText`.
+- `lib/smart/`: the optional language model loop. `nvidia.dart` is the HTTP client, `smart_path.dart` the tool loop, `prompt.dart` the system prompt and the note for commands heard without the wake word. Words sent to it must come from `forModel`, which holds back codes and passwords. Run tool calls only when `finish_reason` is `tool_calls`. Keep reasoning on: without it the model makes up prices. `inventedNumber` catches numbers that no tool returned, and `firstPageNote` makes the model check a number it took from an app's first page (it gave NIFTY 50 as a stock's price). `search_in_app` exists only here: it runs `open_app`, `read_screen`, `tap_element` and `type_text` without asking the model in between, and each still goes to the engine. An app opens where it was left, so it presses back until it finds a search. `ToolExecutor` fills in "him" and "the same message"; the model is never told the name. A follow-up such as "and Infosys" stays in the app of the last command (`goesOn`, `stillInNote`). After a question of the model, the next words skip the offline phrases (`takesAnswer`) and come with the question (`answerNote`): without it, the model greeted the user back instead of sending "hello". A new tool that returns other people's text belongs in `_outsideText`.
 - The user types their own NVIDIA key in the app (`lib/ai_page.dart`); it is stored encrypted by `SecretStore`.
 - `lib/tools/weather.dart`: Open-Meteo, called after the engine allowed `get_weather`.
 - `lib/command_box.dart` runs typed commands, limited to Tier 0 and 1. `lib/voice.dart` answers spoken ones; it runs in `voiceMain`, a second Flutter engine without a screen.

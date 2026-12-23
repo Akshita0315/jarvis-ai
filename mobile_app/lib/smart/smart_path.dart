@@ -86,8 +86,10 @@ class SmartPath {
   /// Earlier commands that the model may refer back to. Never saved.
   /// The app is the one that the command was about.
   final _recent = <({DateTime at, String words, String reply, String? app})>[];
-  static const _recentCount = 6;
-  static const _recentTime = Duration(minutes: 15);
+  static const _recentCount = 20;
+
+  /// How long a command such as "and Infosys" goes on in the last app.
+  static const _goesOnTime = Duration(minutes: 15);
 
   /// When the last reply was a question. The next command may answer it.
   DateTime? _askedAt;
@@ -148,7 +150,7 @@ class SmartPath {
     final last = _recent.lastOrNull;
     if (last == null ||
         request.locked ||
-        DateTime.now().difference(last.at) > _recentTime ||
+        DateTime.now().difference(last.at) > _goesOnTime ||
         !request.apps.contains(last.app) ||
         _onTheWeb.hasMatch(request.words)) {
       return null;
@@ -175,10 +177,34 @@ class SmartPath {
 
     _askedAt = null;
     final now = DateTime.now();
-    _recent.removeWhere((one) => now.difference(one.at) > _recentTime);
+    _recent.removeWhere((one) => now.difference(one.at) > rememberedFor);
 
     final named = namedApp(request.words, request.apps);
     final stillIn = named == null ? _stillIn(request) : null;
+    final reply = await _work(
+      session,
+      key,
+      request,
+      named,
+      stillIn,
+      onProgress,
+    );
+    // So that "try again" and "go on with that" work.
+    if (!reply.ok && reply.text.isNotEmpty) {
+      _add(request.words, '$notFinished ${reply.text}', named ?? stillIn);
+    }
+    return reply;
+  }
+
+  Future<Reply> _work(
+    String session,
+    String key,
+    SmartRequest request,
+    String? named,
+    String? stillIn,
+    void Function(String sentence)? onProgress,
+  ) async {
+    final now = DateTime.now();
     final last = _recent.lastOrNull;
     final isAnswer =
         request.followUp &&
@@ -208,6 +234,8 @@ class SmartPath {
                 ? '$goesOnNote\n'
                 : ''}'
             '${stillIn == null ? '' : '${stillInNote(stillIn)}\n'}'
+            '${!request.locked && _executor.knowsPerson ? '$personNote\n' : ''}'
+            '${!request.locked && _executor.knowsMessage ? '$messageNote\n' : ''}'
             'Spoken command: ${request.words}',
       },
     ];

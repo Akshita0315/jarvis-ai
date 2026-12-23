@@ -3,6 +3,7 @@
 import json
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -132,12 +133,13 @@ class PhoneLinkTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def run_with(self, *parts, words="send an sms", phone=None):
+    def run_with(self, *parts, words="send an sms", phone=None, **more):
         saved = {"secret": pl._encode(bytes(range(32))), "token": "phone"}
         keys = pl.Keys(bytes(range(32)))
         self.phone = phone or FakePhone(keys, *parts)
         self.link = pl.PhoneLink(saved, self.phone)
-        self.link.run(words, self.said.append, lambda: self.heard.pop(0))
+        self.is_done = self.link.run(
+            words, self.said.append, lambda: self.heard.pop(0), **more)
         return self.phone
 
     def test_a_command_and_its_reply(self):
@@ -212,6 +214,46 @@ class PhoneLinkTest(unittest.TestCase):
         self.assertIn("too long", self.said[-1])
         self.assertEqual(self.phone.got, [])
 
+    def test_a_lost_answer_does_not_end_the_command(self):
+        phone = FakePhone(
+            pl.Keys(bytes(range(32))), {"type": "reply", "text": "Sent."})
+        answers = [requests.ReadTimeout, requests.ConnectionError]
+        read = phone.read
+        phone.read = mock.Mock(side_effect=lambda path: read(path) if not answers
+                               else (_ for _ in ()).throw(answers.pop()))
+        phone.delete = mock.Mock(side_effect=requests.ReadTimeout)
+        self.run_with(phone=phone)
+        self.assertEqual(self.said, ["Sent."])
+        self.assertEqual(phone.kinds, ["command"])
+        self.assertTrue(self.is_done)
+
+        phone.read = mock.Mock(side_effect=requests.ReadTimeout)
+        self.run_with(phone=phone)
+        self.assertIn("could not reach", self.said[-1])
+        self.assertFalse(self.is_done)
+
+    def test_the_user_can_cut_in(self):
+        parts = ({"type": "say", "text": "One moment."},
+                 {"type": "confirm", "text": "Send it?"},
+                 {"type": "reply", "text": "Sent."})
+        # While it speaks, and while the phone works.
+        for more in ({}, {"is_interrupted": lambda: True}):
+            phone = FakePhone(pl.Keys(bytes(range(32))), *parts)
+            link = pl.PhoneLink({"secret": pl._encode(bytes(range(32))),
+                                 "token": "phone"}, phone)
+            with self.assertRaises(pl.Interrupted):
+                link.run("send it", lambda text: True, self.fail, **more)
+            # Nothing goes on there.
+            self.assertEqual(phone.kinds, ["command", "end"])
+
+    def test_a_question_that_needs_a_yes_is_not_cut_short(self):
+        asked = []
+        self.heard = [("yes, send", True)]
+        self.run_with(
+            {"type": "confirm", "text": "Send it?"},
+            {"type": "reply", "text": "Sent."}, ask=asked.append)
+        self.assertEqual((asked, self.said), (["Send it?"], ["Sent."]))
+
     def test_no_internet(self):
         phone = mock.Mock()
         phone.push.side_effect = requests.ConnectionError
@@ -273,7 +315,7 @@ class SpeechTest(unittest.TestCase):
             "Infosys is 1,106 rupees, TCS 3,010.50 rupees.")
         with mock.patch.object(assistant.subprocess, "run") as run, \
                 mock.patch("builtins.print"):
-            assistant.speak("₹407.65 €5 नमस्ते")
+            assistant.speak_whole("₹407.65 €5 नमस्ते")
         run.call_args.kwargs["input"].encode(run.call_args.kwargs["encoding"])
 
 
@@ -284,12 +326,83 @@ class AssistantTest(unittest.TestCase):
         self.check = mock.Mock()
         for name, value in (
             ("PHONE", self.phone), ("VOICE_CHECK", self.check),
-            ("speak", self.said.append), ("TALKING_TO_PHONE", False),
+            ("speak", self.speak), ("TALKING_TO_PHONE", False),
+            ("CUT_IN", False), ("UNANSWERED", None), ("LAST_SAID", ""),
+            ("new_name_score", lambda: lambda frame: 0.0),
             ("handle_local_command", mock.Mock(return_value="local")),
         ):
             patch = mock.patch.object(assistant, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def speak(self, text, may_interrupt=True):
+        self.said.append(text)
+        self.whole = not may_interrupt
+
+    def test_stop_after_a_cut_does_not_close_jarvis(self):
+        for words in ("stop", "wait", "okay stop it", "Jarvis stop", "be quiet please"):
+            assistant.CUT_IN = True
+            self.assertTrue(assistant.process_command(words), words)
+        self.assertEqual(self.said, [])
+        self.assertFalse(assistant.process_command("stop"))
+
+    def test_what_was_said_can_be_heard_again(self):
+        assistant.LAST_SAID = "It is 352 rupees."
+        assistant.process_command("what did you say")
+        assistant.CUT_IN = True
+        assistant.process_command("go on")
+        self.assertEqual(self.said, ["It is 352 rupees."] * 2)
+
+    def test_a_command_without_an_answer_is_tried_again(self):
+        self.phone.run.return_value = False
+        sent = self.say(
+            "message rasgulla on WhatsApp saying testing Jarvis",
+            "proceed with the last command I gave you",
+            "it is online check it again")
+        self.assertEqual(
+            sent, [("message rasgulla on WhatsApp saying testing Jarvis", False)] * 3)
+        # Something new is not taken for it, and an answer settles it.
+        self.phone.run.return_value = True
+        self.assertEqual(self.say("call Ravi again", "try again"),
+                         [("call Ravi again", True), ("try again", True)])
+
+        assistant.TALKING_TO_PHONE = False
+        assistant.handle_local_command.return_value = None
+        with mock.patch.object(assistant, "wait_for", lambda work: work()), \
+                mock.patch.object(assistant, "ask_jarvis") as ask:
+            ask.return_value = ("No connection.", False)
+            assistant.process_command("tell me a joke")
+            assistant.process_command("try again")
+        self.assertEqual([call.args for call in ask.call_args_list],
+                         [("tell me a joke",)] * 2)
+
+    def test_a_question_about_a_file_is_heard_to_its_end(self):
+        with mock.patch.object(
+            assistant.system_control, "PENDING_ACTION", {"type": "delete"}
+        ):
+            assistant.process_command("delete file notes.txt")
+        self.assertTrue(self.whole)
+
+    def test_the_conversation_goes_on_after_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+            assistant, "SESSION_FILE", Path(folder) / "private" / "conversation.txt"
+        ), mock.patch.object(assistant, "CURRENT_SESSION_ID", ""):
+            assistant.load_session()
+            first = assistant.CURRENT_SESSION_ID
+            assistant.CURRENT_SESSION_ID = ""
+            assistant.load_session()
+            self.assertEqual(assistant.CURRENT_SESSION_ID, first)
+            assistant.process_command("start a new conversation")
+            self.assertNotEqual(assistant.CURRENT_SESSION_ID, first)
+
+    def test_its_name_stops_work_that_takes_too_long(self):
+        with mock.patch.object(assistant.speaking, "NameWatch") as watch:
+            watch.return_value.heard.return_value = True
+            with self.assertRaises(assistant.speaking.Interrupted):
+                assistant.wait_for(lambda: time.sleep(0.2))
+            watch.return_value.close.assert_called()
+            watch.return_value.heard.return_value = False
+            self.assertEqual(assistant.wait_for(lambda: 5), 5)
 
     def test_only_commands_for_the_phone_go_there(self):
         self.assertTrue(assistant.process_command("open WhatsApp on my phone"))

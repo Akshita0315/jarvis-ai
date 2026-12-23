@@ -45,6 +45,9 @@ Turn on **Listen for "Hey JARVIS"** in the app.
 - [ ] "Hey JARVIS", "turn on the torch". After the reply and a beep, say only "turn it off". Then stay silent: after about 10 seconds a command without "Hey JARVIS" does nothing.
 - [ ] In a conversation say "stop" or "thank you": it says "Okay" and waits for its name. "Jarvis stop" turns it off completely.
 - [ ] Ask for something with a long answer, such as "tell me about the Taj Mahal". After three seconds, talk over it in a normal voice: it goes quiet, beeps and listens. Try again with "Hey JARVIS", and at high and low volume.
+- [ ] Right after that, ask for something short, such as "turn on the torch", and talk over the reply: it stops now too. Change the volume and let it give three short replies: it does not interrupt itself.
+- [ ] Message a friend, then say "send him another message saying testing": the question reads out the right name. Then "send the same message again".
+- [ ] (C) Turn off the internet, ask something, turn it on again and say "try again".
 - [ ] Let it read five long answers without saying anything: it never interrupts itself. If it does, note the volume.
 - [ ] (C) While it looks up a price, say "Hey JARVIS": it drops that and listens.
 - [ ] (C) After a reply, talk to someone else: it says nothing.

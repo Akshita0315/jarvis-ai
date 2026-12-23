@@ -96,6 +96,12 @@ void main() {
     await say('message Asha Rao');
     expect(device.questions, ['What should I say to Asha Rao?']);
     expect(last().last, {'to': 'Asha Rao', 'message': 'hello'});
+
+    device.questions.clear();
+    device.answers.add('are you there');
+    await say('send a follow up message saying');
+    expect(device.questions, ['What should I say?']);
+    expect(last().last, {'to': 'Asha Rao', 'message': 'are you there'});
   });
 
   test('no answer or a no sends nothing', () async {

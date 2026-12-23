@@ -18,10 +18,11 @@ internal interface Ears {
     fun waitForWakeWord(onHeard: () -> Unit)
 
     /**
-     * While JARVIS speaks. Notices the wake word and, with [anyVoice], also
-     * someone who just starts talking. What they say is not recognized.
+     * While JARVIS speaks. With [byName] it notices the wake word, and with
+     * [anyVoice] someone who just starts talking. What they say is not
+     * recognized.
      */
-    fun waitForInterruption(anyVoice: Boolean, onHeard: (byName: Boolean) -> Unit)
+    fun waitForInterruption(anyVoice: Boolean, byName: Boolean, onHeard: (byName: Boolean) -> Unit)
     fun listen(beep: Boolean, onHeard: (Heard) -> Unit)
     fun close()
 }
@@ -198,6 +199,7 @@ internal class VoiceLoop(
         session = null
         chances = CHANCES
         val turn = nextStep()
+        answered(null)
         mouth.hush {
             if (turn == step) {
                 if (byName) listenForCommand(media) else listenOn()
@@ -237,13 +239,15 @@ internal class VoiceLoop(
         }
     }
 
-    private fun listenWhileSpeaking(text: String) {
+    private fun listenWhileSpeaking(
+        text: String, onHeard: (byName: Boolean) -> Unit = ::interrupted,
+    ) {
+        val anyVoice = mayListenOn() && !isMediaPlaying()
         // A message that says "Hey JARVIS" must not interrupt its own reading.
-        if (text.contains("jarvis", ignoreCase = true)) return
+        val byName = !text.contains("jarvis", ignoreCase = true)
+        if (!anyVoice && !byName) return
         val turn = step
-        ears.waitForInterruption(anyVoice = mayListenOn() && !isMediaPlaying()) { byName ->
-            if (turn == step) interrupted(byName)
-        }
+        ears.waitForInterruption(anyVoice, byName) { if (turn == step) onHeard(it) }
     }
 
     /**
@@ -255,7 +259,20 @@ internal class VoiceLoop(
         if (!isRunning || session != id || question != null || onAnswer != null) return then(null)
         onAnswer = then
         val turn = nextStep()
-        mouth.speak(text) { if (turn == step) listenForMore(id) }
+        // Whoever knows the question by now can answer it before its end.
+        mouth.speak(
+            text,
+            onStarted = {
+                if (turn == step) listenWhileSpeaking(text) { byName ->
+                    if (byName) {
+                        interrupted(byName = true)
+                    } else {
+                        val early = nextStep()
+                        mouth.hush { if (early == step) listenForMore(id) }
+                    }
+                }
+            },
+        ) { if (turn == step) listenForMore(id) }
     }
 
     private fun listenForMore(id: String) {

@@ -39,17 +39,30 @@ internal class Microphone(
         WakeWord { name -> context.assets.open("wakeword/$name").use { it.readBytes() } }
     }
     private var waiting: WakeWordThread? = null
+
+    /** Both are used only by the thread that holds [wakeWord]. */
+    private val interruption = Interruption()
+    private var lastSpeaker: Any? = null
     private var sentence: Sentence? = null
     private var language = 0
 
     override fun waitForWakeWord(onHeard: () -> Unit) {
         close()
-        waiting = WakeWordThread(null) { onHeard() }.also { it.start() }
+        waiting = WakeWordThread(null, true) { onHeard() }.also { it.start() }
     }
 
-    override fun waitForInterruption(anyVoice: Boolean, onHeard: (byName: Boolean) -> Unit) {
+    override fun waitForInterruption(
+        anyVoice: Boolean, byName: Boolean, onHeard: (byName: Boolean) -> Unit,
+    ) {
         close()
-        waiting = WakeWordThread(anyVoice, onHeard).also { it.start() }
+        waiting = WakeWordThread(anyVoice, byName, onHeard).also { it.start() }
+    }
+
+    /** Changes with the volume and with headphones, which change the echo. */
+    private fun speaker(): Any {
+        val audio = context.getSystemService(AudioManager::class.java)
+        return audio.getStreamVolume(AudioManager.STREAM_MUSIC) to
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.id }.toSet()
     }
 
     override fun listen(beep: Boolean, onHeard: (Heard) -> Unit) {
@@ -84,6 +97,8 @@ internal class Microphone(
     private inner class WakeWordThread(
         /** Null unless JARVIS is speaking; then whether any voice may interrupt it. */
         private val anyVoice: Boolean?,
+        /** Off while JARVIS says its own name. */
+        private val byName: Boolean,
         private val onHeard: (byName: Boolean) -> Unit,
     ) : Thread("wake word") {
         @Volatile private var isOpen = true
@@ -130,7 +145,13 @@ internal class Microphone(
         private fun hearsUser(): Boolean? {
             val model = wakeWord.value
             model.reset()
-            val interruption = if (anyVoice == true) Interruption() else null
+            val interruption = interruption.takeIf { anyVoice == true }
+            if (interruption != null) {
+                val speaker = speaker()
+                if (speaker != lastSpeaker) interruption.forget()
+                lastSpeaker = speaker
+                interruption.nextSentence()
+            }
             val recorder = AudioRecord(
                 // The one for calls, where Android removes what the phone itself plays.
                 if (anyVoice != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -152,7 +173,7 @@ internal class Microphone(
                 }
                 val frame = ShortArray(WakeWord.FRAME)
                 while (isOpen && recorder.read(frame, 0, frame.size) == frame.size) {
-                    if (model.score(frame) >= WakeWord.THRESHOLD) return true.takeIf { isOpen }
+                    if (byName && model.score(frame) >= WakeWord.THRESHOLD) return true.takeIf { isOpen }
                     if (interruption?.hears(frame) == true) return false.takeIf { isOpen }
                 }
                 return null

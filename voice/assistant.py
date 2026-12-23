@@ -5,6 +5,7 @@ import requests
 import sounddevice as sd
 import subprocess
 import sys
+import threading
 import numpy as np
 
 from pathlib import Path
@@ -14,10 +15,11 @@ from openwakeword.model import Model
 
 # Import local computer-control functions
 try:
-    from . import phone_link, system_control
+    from . import phone_link, speaking, system_control
     from .speaker_check import Verdict, VoiceCheckError, load_check
 except ImportError:
     import phone_link
+    import speaking
     import system_control
     from speaker_check import Verdict, VoiceCheckError, load_check
 
@@ -39,9 +41,10 @@ BACKEND_URL = "http://127.0.0.1:8000/chat"
 
 recognizer = sr.Recognizer()
 
-# Keep one conversation session throughout the
-# lifetime of the assistant process.
+# The conversation with the chat backend, which keeps what was said. Its number
+# is saved, so that it goes on after a restart.
 CURRENT_SESSION_ID = str(uuid4())
+SESSION_FILE = Path(__file__).with_name("private") / "conversation.txt"
 
 # Recognises the user's voice. None until they taught it with
 # "python -m voice.speaker_check learn".
@@ -54,6 +57,19 @@ PHONE = None
 # Whether the user is talking to the phone. What they say then goes there until
 # they name the laptop, ask for something only it can do, or say "sleep".
 TALKING_TO_PHONE = False
+
+# Whether the user has just cut in while JARVIS spoke or worked.
+CUT_IN = False
+
+# What JARVIS said last, for "say that again" and, after a cut, "go on".
+LAST_SAID = ""
+
+# The last command if it got no answer, for "try again": the device, the words
+# and whether it went on from the one before.
+UNANSWERED = None
+
+# How loud the room was when nobody spoke.
+ROOM_NOISE = None
 
 
 # --------------------------------------------------
@@ -75,19 +91,60 @@ def as_spoken(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def speak(text):
+def speak(text, may_interrupt=True):
+    """Says the text. Returns whether the user cut in."""
+
+    global CUT_IN, LAST_SAID
 
     if not text:
-        return
+        return False
 
     print(f"\nJARVIS: {text}")
 
+    LAST_SAID = text
+    clean_text = as_spoken(text)
+
+    if not clean_text:
+        return False
+
+    if may_interrupt:
+
+        try:
+
+            # Its own "Hey JARVIS" must not interrupt it.
+            name_score = (
+                None if "jarvis" in clean_text.lower() else new_name_score()
+            )
+
+            if speaking.play(speaking.sound_of(clean_text), name_score):
+
+                print("You cut in.")
+
+                CUT_IN = True
+
+                return True
+
+            return False
+
+        except Exception as error:
+
+            print(f"Speaking without listening: {type(error).__name__}")
+
+    speak_alone(clean_text)
+
+    return False
+
+
+def speak_whole(text):
+    """For questions that need a yes: nobody may cut them short."""
+
+    return speak(text, may_interrupt=False)
+
+
+def speak_alone(clean_text):
+    """Speaks in another process, without listening."""
+
     try:
-
-        clean_text = as_spoken(text)
-
-        if not clean_text:
-            return
 
         speech_script = Path(__file__).with_name(
             "speak_text.py"
@@ -113,16 +170,36 @@ def speak(text):
 # OFFLINE WAKE-WORD DETECTION
 # --------------------------------------------------
 
-def listen_for_wake_word():
+WAKE_WORD = None
 
-    print("\nLoading offline wake-word model...")
 
-    try:
+def new_name_score():
+    """A function that tells how much a frame completes "Hey JARVIS"."""
 
-        model = Model(
+    global WAKE_WORD
+
+    if WAKE_WORD is None:
+
+        print("\nLoading offline wake-word model...")
+
+        WAKE_WORD = Model(
             wakeword_models=["hey_jarvis"],
             inference_framework="onnx"
         )
+
+    # Forget the sound from before.
+    WAKE_WORD.reset()
+
+    return lambda frame: float(
+        np.max(WAKE_WORD.predict(frame)["hey_jarvis"])
+    )
+
+
+def listen_for_wake_word():
+
+    try:
+
+        name_score = new_name_score()
 
         print(
             "JARVIS is listening for 'Hey JARVIS'..."
@@ -144,17 +221,9 @@ def listen_for_wake_word():
 
                 audio_frame = np.squeeze(audio)
 
-                prediction = model.predict(audio_frame)
-
-                score = float(
-                    np.max(prediction["hey_jarvis"])
-                )
-
-                if score >= WAKE_THRESHOLD:
+                if name_score(audio_frame) >= WAKE_THRESHOLD:
 
                     print("\nWake word detected!")
-
-                    model.reset()
 
                     return True
 
@@ -174,6 +243,8 @@ def listen_for_wake_word():
 
 def record():
     """Record until silence. None when nobody spoke."""
+
+    global ROOM_NOISE
 
     FRAME_DURATION = 0.1
 
@@ -207,7 +278,12 @@ def record():
         # Calibrate background noise.
         noise_levels = []
 
-        for _ in range(5):
+        # Not after a cut: the user is already talking.
+        is_noise_known = CUT_IN and ROOM_NOISE is not None
+
+        ambient_noise = ROOM_NOISE if is_noise_known else 0
+
+        for _ in range(0 if is_noise_known else 5):
 
             audio, overflowed = stream.read(
                 FRAME_SAMPLES
@@ -224,11 +300,11 @@ def record():
 
             noise_levels.append(level)
 
-        ambient_noise = (
-            np.mean(noise_levels)
-            if noise_levels
-            else 0
-        )
+        if noise_levels:
+            ambient_noise = float(np.mean(noise_levels))
+
+        # Measured again next time, in case the room gets louder.
+        ROOM_NOISE = None if is_noise_known else ambient_noise
 
         threshold = max(
             350,
@@ -320,6 +396,8 @@ def record():
 def is_users_voice(result, strict=False):
     """Whether the user spoke. Asks for a repeat when it is unsure."""
 
+    global LAST_SAID
+
     if VOICE_CHECK is None:
         return True
 
@@ -332,11 +410,15 @@ def is_users_voice(result, strict=False):
 
     if verdict is Verdict.UNSURE:
 
+        said = LAST_SAID
+
         speak(
             "I need to be sure it is you. Please say: yes, confirm."
             if strict
             else "I am not sure that was you. Please say it again."
         )
+
+        LAST_SAID = said
 
     # Anyone else is ignored without a word.
     return False
@@ -432,10 +514,15 @@ def listen():
 def hear_for_phone():
     """The user's words, and whether it was surely their voice."""
 
+    global CUT_IN
+
     heard = hear()
 
     if heard is None:
         return None
+
+    # They answered a question that they did not hear to its end.
+    CUT_IN = False
 
     command, result = heard
 
@@ -445,6 +532,8 @@ def hear_for_phone():
 
 
 def run_on_phone(command, follow_up=False):
+
+    global UNANSWERED
 
     if PHONE is None:
 
@@ -463,18 +552,112 @@ def run_on_phone(command, follow_up=False):
 
     else:
 
-        PHONE.run(
-            command, speak, hear_for_phone, follow_up=follow_up
-        )
+        # "Hey JARVIS" stops a command that takes too long.
+        watch = speaking.NameWatch(new_name_score)
+
+        def after_watch(action):
+
+            def run(*args):
+
+                watch.close()
+
+                return action(*args)
+
+            return run
+
+        UNANSWERED = ("phone", command, follow_up)
+
+        try:
+
+            if PHONE.run(
+                command,
+                after_watch(speak),
+                after_watch(hear_for_phone),
+                follow_up=follow_up,
+                ask=after_watch(speak_whole),
+                is_interrupted=watch.heard
+            ):
+                UNANSWERED = None
+
+        finally:
+
+            watch.close()
 
 
 # --------------------------------------------------
 # SEND MESSAGE TO NVIDIA BACKEND
 # --------------------------------------------------
 
-def ask_jarvis(message):
+def load_session():
+    """Goes on with the conversation from before the restart."""
 
     global CURRENT_SESSION_ID
+
+    try:
+
+        saved = SESSION_FILE.read_text(encoding="utf-8").strip()
+
+        if re.fullmatch(r"[\w-]{8,128}", saved):
+
+            CURRENT_SESSION_ID = saved
+
+            return
+
+    except OSError:
+        pass
+
+    start_session(str(uuid4()))
+
+
+def start_session(session_id):
+
+    global CURRENT_SESSION_ID
+
+    CURRENT_SESSION_ID = session_id
+
+    try:
+
+        SESSION_FILE.parent.mkdir(exist_ok=True)
+
+        SESSION_FILE.write_text(session_id, encoding="utf-8")
+
+    except OSError as error:
+
+        print(f"Could not save the conversation: {error}")
+
+
+def wait_for(work):
+    """Runs work() while listening for "Hey JARVIS", which gives it up."""
+
+    results = []
+
+    thread = threading.Thread(
+        target=lambda: results.append(work()),
+        daemon=True
+    )
+    thread.start()
+
+    watch = speaking.NameWatch(new_name_score)
+
+    try:
+
+        while thread.is_alive():
+
+            if watch.heard():
+                raise speaking.Interrupted
+
+            thread.join(0.1)
+
+    finally:
+
+        watch.close()
+
+    return results[0]
+
+
+def ask_jarvis(message):
+
+    """Returns the reply, and whether it really is an answer."""
 
     print("\nSending message to NVIDIA...")
 
@@ -493,11 +676,6 @@ def ask_jarvis(message):
 
         data = response.json()
 
-        CURRENT_SESSION_ID = data.get(
-            "session_id",
-            CURRENT_SESSION_ID
-        )
-
         print("Received response from backend.")
 
         print(
@@ -507,7 +685,7 @@ def ask_jarvis(message):
         return data.get(
             "jarvis_response",
             "I received an empty response from my AI backend."
-        )
+        ), True
 
     except requests.exceptions.HTTPError as error:
 
@@ -521,7 +699,7 @@ def ask_jarvis(message):
         return (
             "I encountered an error while processing "
             "your request."
-        )
+        ), False
 
     except requests.exceptions.Timeout:
 
@@ -530,7 +708,7 @@ def ask_jarvis(message):
         return (
             "My AI backend is taking too long to respond. "
             "Please try again."
-        )
+        ), False
 
     except requests.exceptions.ConnectionError:
 
@@ -539,19 +717,19 @@ def ask_jarvis(message):
         return (
             "I cannot connect to my AI backend. "
             "Please make sure the server is running."
-        )
+        ), False
 
     except requests.exceptions.RequestException as error:
 
         print(f"Backend connection error: {error}")
 
-        return "I encountered a backend connection problem."
+        return "I encountered a backend connection problem.", False
 
     except Exception as error:
 
         print(f"Unexpected error: {error}")
 
-        return "Something went wrong while processing your request."
+        return "Something went wrong while processing your request.", False
 
 
 # --------------------------------------------------
@@ -609,12 +787,61 @@ def is_sleep_command(command):
 
 
 # --------------------------------------------------
+# WHAT WAS SAID BEFORE
+# --------------------------------------------------
+
+# After a cut these only mean that JARVIS should be quiet.
+HUSH = re.compile(
+    r"(?:(?:ok|okay|no|please|jarvis)[\s,]+)*(?:stop(?: it| talking)?|wait"
+    r"(?: a (?:minute|second|moment))?|hold on|(?:be )?quiet|enough|cancel"
+    r"(?: it| that)?|shut up|never ?mind|that(?:'s| is) enough)"
+    r"(?:[\s,]+(?:it|please|jarvis|now))*"
+)
+
+GO_ON = re.compile(
+    r"(?:(?:ok|okay|no|please)[\s,]+)*(?:go on|go ahead|continue|carry on"
+    r"|keep going|finish)(?: please| talking| reading)?"
+)
+
+REPEAT = re.compile(
+    r"(?:(?:please|sorry|can you|could you)[\s,]+)*(?:repeat(?: that| it)?"
+    r"|say (?:that|it) again|what did you (?:just )?say|come again)"
+    r"(?: again| please)?"
+)
+
+_LAST_COMMAND = (
+    r"(?: with)?(?: the| my)? (?:last|previous|same) (?:command|one|thing|task)"
+    r"(?: (?:that )?i (?:gave|told|asked)(?: to)? you(?: to do)?)?(?: again)?"
+)
+
+TRY_AGAIN = re.compile(
+    # "It is online, check it again."
+    r"(?:.{0,30}\b(?:online|on|connected|back|working|running)(?: now)?"
+    r"[\s,]+(?:and |so )?)?(?:(?:please|now|just|ok|okay)[\s,]+)*(?:"
+    r"(?:try|check|do|run|send)(?: it| that| this)?(?: once)? (?:again|once more)"
+    r"|retry(?: it| that)?"
+    r"|(?:proceed|continue|go on|go ahead|carry on)(?: with (?:it|that|this))?"
+    rf"|(?:proceed|continue|go on|go ahead|repeat|retry|do|run|try){_LAST_COMMAND}"
+    r")(?: please| now)?"
+)
+
+NEW_CONVERSATION = {
+
+    "new conversation",
+    "start a new conversation",
+    "forget this conversation",
+    "forget our conversation"
+
+}
+
+
+# --------------------------------------------------
 # PROCESS USER COMMAND
 # --------------------------------------------------
 
 def process_command(command):
 
-    global TALKING_TO_PHONE
+    global TALKING_TO_PHONE, CUT_IN, UNANSWERED
 
     if not command:
         return True
@@ -622,6 +849,33 @@ def process_command(command):
     command = command.strip()
 
     if not command:
+        return True
+
+    words = normalize_command(command)
+    has_cut_in, CUT_IN = CUT_IN, False
+    unanswered, UNANSWERED = UNANSWERED, None
+
+    if has_cut_in and HUSH.fullmatch(words):
+
+        # Otherwise "stop" would close JARVIS.
+        print("Okay.")
+
+        return True
+
+    if REPEAT.fullmatch(words) or (
+        has_cut_in and not unanswered and GO_ON.fullmatch(words)
+    ):
+
+        speak(LAST_SAID)
+
+        return True
+
+    if words in NEW_CONVERSATION and not TALKING_TO_PHONE:
+
+        start_session(str(uuid4()))
+
+        speak("Okay, we start again.")
+
         return True
 
     shutdown_commands = {
@@ -635,9 +889,9 @@ def process_command(command):
 
     }
 
-    if normalize_command(command) in shutdown_commands:
+    if words in shutdown_commands:
 
-        speak("Shutting down. Goodbye!")
+        speak_whole("Shutting down. Goodbye!")
 
         return False
 
@@ -645,7 +899,13 @@ def process_command(command):
     place, command = phone_link.route(command)
     was_talking = TALKING_TO_PHONE
 
-    if place is None:
+    if unanswered and TRY_AGAIN.fullmatch(words):
+
+        place, command, was_talking = unanswered
+
+        print(f"Trying again: {command}")
+
+    elif place is None:
 
         if system_control.is_only_for_here(command):
             place = "laptop"
@@ -665,12 +925,21 @@ def process_command(command):
 
     if local_response:
 
-        speak(local_response)
+        # A question that needs a yes is heard to its end.
+        speak(
+            local_response,
+            may_interrupt=system_control.PENDING_ACTION is None
+        )
 
         return True
 
     # Send other commands to NVIDIA.
-    response = ask_jarvis(command)
+    UNANSWERED = ("laptop", command, False)
+
+    response, is_answered = wait_for(lambda: ask_jarvis(command))
+
+    if is_answered:
+        UNANSWERED = None
 
     speak(response)
 
@@ -683,7 +952,7 @@ def process_command(command):
 
 def continuous_conversation():
 
-    global TALKING_TO_PHONE
+    global TALKING_TO_PHONE, CUT_IN
 
     speak(
         "Yes, I'm listening. "
@@ -743,6 +1012,15 @@ def continuous_conversation():
         except KeyboardInterrupt:
             raise
 
+        except speaking.Interrupted:
+
+            # It heard its name while it was working.
+            if not CUT_IN:
+
+                speak_whole("Yes?")
+
+                CUT_IN = True
+
         except Exception as error:
 
             print(
@@ -793,6 +1071,8 @@ def main():
             "python -m voice.speaker_check learn"
         )
 
+    load_session()
+
     speak(
         "JARVIS is online. "
         "Say Hey JARVIS to activate me."
@@ -824,7 +1104,7 @@ def main():
                 "\nJARVIS interrupted by user."
             )
 
-            speak(
+            speak_whole(
                 "Shutting down. Goodbye!"
             )
 

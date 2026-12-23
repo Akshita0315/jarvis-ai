@@ -2,7 +2,7 @@
 
 With the link, you can tell the laptop "open WhatsApp on my phone", from any network. Without it, both keep working on their own.
 
-**Status:** unit tested on both sides, and in use with a real Firebase project and phone. Sending messages and calling through the link have not been tried yet.
+**Status:** unit tested on both sides, and in use with a real Firebase project and phone. A WhatsApp message was sent through it. Calling through the link has not been tried yet.
 
 ## How a command travels
 

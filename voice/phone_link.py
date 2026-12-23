@@ -29,8 +29,10 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 try:
     from .speaker_check import _protect, _unprotect
+    from .speaking import Interrupted
 except ImportError:
     from speaker_check import _protect, _unprotect
+    from speaking import Interrupted
 
 LINK_FILE = Path(__file__).with_name("private") / "phone_link.bin"
 PHONE_APP = "com.jarvis.jarvis_mobile"
@@ -206,14 +208,15 @@ class Firebase:
         self._database = database.rstrip("/")
 
     def _request(self, method, url, **more):
-        """Tries twice: Google closes a connection that was not used for a while.
+        """Tries twice: Google closes a connection that was not used for a while,
+        and an answer sometimes gets lost.
 
         The phone takes the same message only once, so a copy does no harm.
         """
 
         try:
-            return self._session.request(method, url, timeout=15, **more)
-        except requests.ConnectionError:
+            return self._session.request(method, url, timeout=8, **more)
+        except (requests.ConnectionError, requests.Timeout):
             return self._session.request(method, url, timeout=15, **more)
 
     def push(self, token, text):
@@ -255,18 +258,31 @@ class PhoneLink:
             saved["account"], saved["database"])
         self._last_time = 0
 
-    def run(self, words, speak, hear, follow_up=False):
+    def run(
+        self, words, speak, hear, follow_up=False, ask=None,
+        is_interrupted=lambda: False,
+    ):
         """Has the phone carry out a command and speaks for it.
+
+        Returns whether the phone took the command and answered it.
 
         follow_up: the last command was for the phone too, so this one may go
         on from it or answer its question.
 
         hear() listens once. It returns the words and whether they were surely
         the user's voice, or None when the user said nothing.
+
+        speak() returns true when the user cut in. ask() speaks what must not
+        be cut short: questions that need a yes. is_interrupted() is asked
+        while the phone works. After an interruption nothing more happens on
+        the phone for this command, and Interrupted is raised.
         """
 
         try:
-            self._run(words, speak, hear, follow_up)
+            self._run(words, speak, hear, follow_up, ask or speak, is_interrupted)
+            return True
+        except Interrupted:
+            raise
         except PhoneLinkError as error:
             speak(str(error))
         except (requests.RequestException, OSError) as error:
@@ -276,41 +292,52 @@ class PhoneLink:
             # google-auth has its own errors, for a deleted key for example.
             print(f"Phone link error: {type(error).__name__}")
             speak("The link to your phone did not work.")
+        return False
 
-    def _run(self, words, speak, hear, follow_up):
+    def _run(self, words, speak, hear, follow_up, ask, is_interrupted):
         command = secrets.token_hex(12)
         self._send(command, "command", words=words, follow_up=follow_up)
 
         try:
-            for part in self._parts(command):
+            for part in self._parts(command, is_interrupted):
                 kind = part["type"]
                 text = part.get("text", "")
 
                 if kind == "reply":
                     speak(text)
                     return
-                if kind in ("say", "tap"):
-                    speak(text)
+                if kind == "say":
+                    if speak(text):
+                        raise Interrupted
+                elif kind == "tap":
+                    ask(text)
                 elif kind == "ask":
                     speak(text)
                     # Once more, if the first try was not heard well.
                     heard = hear() or hear()
                     self._send(command, "answer", words=heard[0] if heard else "")
                 elif kind == "confirm":
-                    speak(text)
+                    ask(text)
                     self._send(command, "read")
                     self._until = time.monotonic() + CONFIRM
-                    self._answer(command, speak, hear)
+                    self._answer(command, ask, hear)
                 elif kind == "again":
                     if text:
-                        speak(text)
-                    self._answer(command, speak, hear)
+                        ask(text)
+                    self._answer(command, ask, hear)
         except BaseException:
             # Nothing may go on there that nobody listens to here.
             self._send(command, "end")
             raise
         finally:
+            self._forget(command)
+
+    def _forget(self, command):
+        try:
             self._firebase.delete(f"{self._keys.box}/{command}")
+        except requests.RequestException as error:
+            # It is encrypted, and the command itself is done.
+            print(f"Phone link: could not clean up ({type(error).__name__})")
 
     def _answer(self, command, speak, hear):
         """Passes on the user's yes or no. In doubt, asks once more first."""
@@ -334,13 +361,25 @@ class PhoneLink:
             self._send(command, "answer", words=words, sure=sure)
             return
 
-    def _parts(self, command):
+    def _parts(self, command, is_interrupted):
         number = 1
+        problem = None
         patience = FIRST_ANSWER
         since = time.monotonic()
 
         while time.monotonic() - since < patience:
-            parts = self._firebase.read(f"{self._keys.box}/{command}")
+            if is_interrupted():
+                raise Interrupted
+
+            try:
+                parts = self._firebase.read(f"{self._keys.box}/{command}")
+                problem = None
+            except (requests.ConnectionError, requests.Timeout) as error:
+                # The phone goes on meanwhile, so look again.
+                problem = error
+                time.sleep(POLL)
+                continue
+
             text = parts.get(f"r{number}")
 
             if text is None:
@@ -359,8 +398,12 @@ class PhoneLink:
             yield part
             since = time.monotonic()
 
+        if problem is not None:
+            raise problem
+
         raise PhoneLinkError(
-            "Your phone did not answer. It may be off or offline."
+            "Your phone did not answer. Check its internet, "
+            "and open JARVIS on it once."
             if number == 1 else "Your phone stopped answering."
         )
 

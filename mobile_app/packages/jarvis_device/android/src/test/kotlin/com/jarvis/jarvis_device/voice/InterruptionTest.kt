@@ -57,6 +57,46 @@ class InterruptionTest {
         assertTrue("with a fan on", interrupts(500f, voice = 12_000f, noise = 200f))
     }
 
+    private fun sound(length: Int, at: (Int) -> Float): List<ShortArray> {
+        val random = Random(2)
+        return ShortArray(length) {
+            (at(it) + random.nextGaussian() * 30).coerceIn(-32768.0, 32767.0).toInt().toShort()
+        }.toList().chunked(WakeWord.FRAME).filter { it.size == WakeWord.FRAME }.map { it.toShortArray() }
+    }
+
+    /** Sentences of [seconds] that start at different places of the clip. */
+    private fun sentences(echo: Float, seconds: Float) = List(12) { n ->
+        val from = n * jarvis.size / 12
+        sound((seconds * WakeWord.SAMPLE_RATE).toInt()) { jarvis[(from + it) % jarvis.size] * echo }
+    }
+
+    @Test fun `short sentences never interrupt themselves`() {
+        for (echo in listOf(0f, 1_000f, 6_000f, 30_000f)) for (seconds in listOf(0.5f, 1f, 2f)) {
+            val detector = Interruption()
+            sentences(echo, seconds).forEachIndexed { n, sentence ->
+                detector.nextSentence()
+                assertFalse("echo $echo, sentence $n of $seconds s", sentence.any(detector::hears))
+            }
+        }
+    }
+
+    @Test fun `after two seconds in all, the user interrupts at once`() {
+        val detector = Interruption()
+        for (sentence in sentences(500f, 1f).take(3)) {
+            detector.nextSentence()
+            assertFalse(sentence.any(detector::hears))
+        }
+        val talking = sound(user.size) { jarvis[it % jarvis.size] * 500f + user[it] * 12_000f }
+        repeat(2) {
+            detector.nextSentence()
+            assertTrue(talking.take(10).any(detector::hears))
+        }
+        // Louder speakers would look like a voice.
+        detector.forget()
+        detector.nextSentence()
+        assertFalse(talking.take(10).any(detector::hears))
+    }
+
     @Test fun `it stays quiet when the echo drowns the user, and for a click`() {
         assertFalse(interrupts(20_000f, voice = 4_000f))
         val detector = Interruption()

@@ -52,8 +52,12 @@ class CommandMatcher {
           final slot = slots[m[1]!] = _slotTypes[m[2]] ?? choices[m[2]]!;
           return '(?<${m[1]}>${slot.pattern})';
         });
+        // At the end of a message, "now" or "Jarvis" belongs to it.
+        final ignored = RegExp(r'\{\w+:\w*message\}$').hasMatch(phrase)
+            ? ''
+            : '(?:[\\s,]+(?:$after))*';
         final pattern =
-            '^\\s*(?:(?:$before)[\\s,]+)*(?:$body)(?:[\\s,]+(?:$after))*[\\s.!?,]*\$'
+            '^\\s*(?:(?:$before)[\\s,]+)*(?:$body)$ignored[\\s.!?,]*\$'
                 .replaceAll(' ?', r'\s*')
                 .replaceAll(' ', r'\s+');
         _rules.add((

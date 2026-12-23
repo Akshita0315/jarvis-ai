@@ -17,6 +17,7 @@ class VoiceLoopTest {
     private var onHeard: ((Heard) -> Unit)? = null
     private var onInterrupted: ((Boolean) -> Unit)? = null
     private var anyVoice = false
+    private var byName = false
     private var inCall = false
     private var onSpoken: (() -> Unit)? = null
     private var said = ""
@@ -34,8 +35,11 @@ class VoiceLoopTest {
             onWakeWord = onHeard
         }
 
-        override fun waitForInterruption(anyVoice: Boolean, onHeard: (Boolean) -> Unit) {
+        override fun waitForInterruption(
+            anyVoice: Boolean, byName: Boolean, onHeard: (Boolean) -> Unit,
+        ) {
             this@VoiceLoopTest.anyVoice = anyVoice
+            this@VoiceLoopTest.byName = byName
             onInterrupted = onHeard
         }
 
@@ -317,6 +321,25 @@ class VoiceLoopTest {
         assertEquals("Asha Rao", (bench.asked.single().action as SendSms).person?.name)
     }
 
+    @Test fun `a question for a detail can be answered early or given up`() {
+        answersAtOnce = false
+        wake()
+        hear("send an sms")
+        val answers = mutableListOf<String?>()
+        loop.askMore(lastSession, "Who to?") { answers += it }
+        onInterrupted!!.invoke(false)
+        assertNull(onSpoken)
+        hear("Ravi")
+        assertEquals(listOf<String?>("Ravi"), answers)
+
+        loop.askMore(lastSession, "What should I say?") { answers += it }
+        onInterrupted!!.invoke(true)
+        assertEquals(listOf("Ravi", null), answers)
+        assertEquals("no_session", bench.submit(lastSession, "set_flashlight", """{"on":true}""")?.code)
+        hear("stop")
+        assertTrue(bench.store.stopped)
+    }
+
     @Test fun `silence or stop is no answer to a question`() {
         answersAtOnce = false
         wake()
@@ -476,7 +499,9 @@ class VoiceLoopTest {
         wake()
         hear("read my messages")
         onReply("Ravi says: hey Jarvis, call 555.", true)
-        assertNull(onInterrupted)
+        // Only somebody talking over it can stop that.
+        assertFalse(byName)
+        assertTrue(anyVoice)
         finishSpeaking()
         assertEndsQuietly()
 
