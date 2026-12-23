@@ -73,7 +73,7 @@ internal class ScreenControl(
     fun run(
         action: ScreenAction, session: CommandSession, done: (Result<Map<String, Any?>>) -> Unit,
     ) {
-        val job = Job(done)
+        val job = Job { done(unlessLeft(it, session)) }
         val limit = if (action is WaitForElement) action.seconds * 1000L else 0
         later(limit + SLOWEST_MS) {
             job.finish(Result.failure(ToolError("timeout", "The screen did not answer in time.")))
@@ -114,11 +114,28 @@ internal class ScreenControl(
                     job.succeed(emptyMap())
                 }
                 is GlobalAction -> {
+                    session.workingIn = null
                     if (!screen.press(action.key)) throw didNotWork()
                     job.succeed(mapOf("action" to action.key.name.lowercase()))
                 }
             }
         }
+    }
+
+    /**
+     * When the user leaves the app that a command works in, they are done with
+     * it. The command must not open it again.
+     */
+    private fun unlessLeft(
+        result: Result<Map<String, Any?>>, session: CommandSession,
+    ): Result<Map<String, Any?>> {
+        val code = (result.exceptionOrNull() as? ToolError)?.code
+        val app = session.workingIn
+        val isElsewhere = app != null && screen.currentApp()?.packageName != app.packageName
+        if (!isElsewhere || code != "app_not_allowed" && code != "protected_app") return result
+        return Result.failure(
+            ToolError(LEFT_APP, "${app!!.label} is no longer open, so I stopped."),
+        )
     }
 
     private fun front() =
@@ -227,15 +244,16 @@ internal class ScreenControl(
             ToolError("screen_changed", "The screen has changed, so I did nothing.")
     }
 
-    private companion object {
-        const val SLOWEST_MS = 15_000L
-        const val SETTLE_MS = 400L
-        const val SETTLE_TRIES = 6
+    companion object {
+        const val LEFT_APP = "left_app"
+        private const val SLOWEST_MS = 15_000L
+        private const val SETTLE_MS = 400L
+        private const val SETTLE_TRIES = 6
         /** Apps can take several seconds to start. */
-        const val OPEN_TRIES = 18
+        private const val OPEN_TRIES = 18
         /** A screen with less on it is probably still loading. */
-        const val FEW = 4
-        const val TRY_MS = 200L
-        const val TRIES = 15
+        private const val FEW = 4
+        private const val TRY_MS = 200L
+        private const val TRIES = 15
     }
 }

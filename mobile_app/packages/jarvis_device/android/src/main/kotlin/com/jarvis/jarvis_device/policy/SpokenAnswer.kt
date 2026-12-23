@@ -13,10 +13,20 @@ internal object SpokenAnswer {
         Regex("(?:yes|yeah|yep) ${Regex.escape(action.verb)}(?: it)?(?: please)?")
             .matches(clean(words))
 
+    /** What to say when an answer was meant as a yes but did not count. Null for anything else. */
+    fun hint(words: String, action: Action): String? = when {
+        isYes(words, action) -> "I could not be sure enough of that. Say it again, or tap Confirm."
+        PLAIN_YES.matches(clean(words)) -> prompt(action)
+        else -> null
+    }
+
     fun isNo(words: String): Boolean = NO.containsMatchIn(clean(words))
 
     private fun clean(words: String) = words.lowercase().replace('’', '\'')
         .replace(Regex("[^\\p{L}\\p{N}' ]"), " ").trim().replace(Regex("\\s+"), " ")
 
-    private val NO = Regex("\\b(?:no|nope|cancel|stop|don't|do not|never mind|wait)\\b")
+    private val NO = Regex(
+        "\\b(?:no|nope|cancel|stop|close|exit|quit|enough|don't|do not|never mind|wait)\\b",
+    )
+    private val PLAIN_YES = Regex("(?:yes|yeah|yep|ok|okay|sure|confirm|go ahead|do it)(?: .*)?")
 }

@@ -309,13 +309,34 @@ void main() {
   });
 
   test('a refusal goes back as a refusal', () async {
-    device.failures['send_sms'] = 'cancelled';
+    device.failures['send_sms'] = 'contact_not_found';
     answers = [
       uses([call('a', 'send_sms', '{"to": "mom", "message": "x"}')]),
       says('I did not send it.'),
     ];
     await router.handle('do my usual things');
-    expect(result(1), {'status': 'refused', 'message': 'No: cancelled.'});
+    expect(result(1), {
+      'status': 'refused',
+      'message': 'No: contact_not_found.',
+    });
+  });
+
+  test('a no, no answer or a closed app ends the command', () async {
+    for (final code in ['cancelled', 'expired', 'left_app']) {
+      requests.clear();
+      device.proposals.clear();
+      device.failures['send_sms'] = code;
+      answers = [
+        uses([
+          call('a', 'send_sms', '{"to": "mom", "message": "x"}'),
+          call('b', 'get_device_status', ''),
+        ]),
+      ];
+      final reply = await router.handle('do my usual things');
+      expect(reply, (text: 'No: $code.', ok: false));
+      expect(device.proposals, hasLength(1));
+      expect(requests, hasLength(1));
+    }
   });
 
   test('stopping JARVIS ends the command at once', () async {

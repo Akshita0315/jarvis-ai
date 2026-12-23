@@ -53,6 +53,7 @@ internal class ActionRunner(
             val app = checkNotNull(action.app) { "The engine did not check this app" }
             phone.openApp(app)
             session.opening = app
+            session.workingIn = app
             mapOf("opened" to app.label)
         }
         is OpenPanel -> {

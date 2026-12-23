@@ -326,21 +326,20 @@ class ScreenTest {
     }
 
     @Test fun `what changes something still needs a yes`() {
-        val session = freely()
         val notifications = button("Notifications").copy(isChecked = false)
         for (element in listOf(
             button("Follow"), button("Add to watchlist"), button("OK"), button("Join group"),
             button("Accept"), button("♥", "like_button"), notifications,
         )) {
             show(element)
-            assertNull(element.label, act(session, element.label))
+            assertNull(element.label, act(freely(), element.label))
             bench.engine.answer(bench.asked.last().id, false)
         }
         // Words that the user did not say, and fields that do not search.
         show(field("Search Groww"), field("Notes"))
-        assertNull(act(session, "Search Groww", "my address is Agra"))
+        assertNull(act(freely(), "Search Groww", "my address is Agra"))
         bench.engine.answer(bench.asked.last().id, false)
-        assertNull(act(session, "Notes", "Tata"))
+        assertNull(act(freely(), "Notes", "Tata"))
         assertEquals(9, bench.asked.size)
         assertEquals(emptyList<String>(), screen.calls)
     }
@@ -424,6 +423,37 @@ class ScreenTest {
             }
         }
         assertTrue("Chats" in bench.replies.last().data.toString())
+    }
+
+    @Test fun `an app the user has left is not opened again`() {
+        for (elsewhere in listOf("com.example.launcher", "com.jarvis.jarvis_mobile")) {
+            screen.app = App("WhatsApp", "com.whatsapp")
+            show(text("Chats"), text("Mom"), text("Asha"), text("Calls"))
+            val session = start()
+            bench.submit(session, "open_app", """{"name":"whatsapp"}""")
+            bench.submit(session, "read_screen")
+            bench.runLater()
+            assertEquals(Status.DONE, bench.replies.last().status)
+
+            screen.app = App("Elsewhere", elsewhere)
+            bench.submit(session, "read_screen")
+            bench.runLater()
+            assertEquals("left_app", bench.replies.last().code)
+            val opened = bench.phone.calls.size
+            assertEquals("no_session", bench.submit(session, "open_app", """{"name":"whatsapp"}""")?.code)
+            assertEquals(opened, bench.phone.calls.size)
+        }
+    }
+
+    @Test fun `going home for a task does not end it`() {
+        val session = start()
+        bench.submit(session, "open_app", """{"name":"whatsapp"}""")
+        bench.submit(session, "global_action", """{"action":"home"}""")
+        screen.app = App("Launcher", "com.example.launcher")
+        bench.submit(session, "read_screen")
+        bench.runLater()
+        assertEquals("app_not_allowed", bench.replies.last().code)
+        assertEquals(Status.DONE, bench.submit(session, "open_app", """{"name":"whatsapp"}""")?.status)
     }
 
     // The rest

@@ -118,7 +118,8 @@ internal class VoiceLoop(
                         // Others are ignored without a word.
                         Speaker.OTHER -> waitForWakeWord()
                         Speaker.UNSURE -> askAgain { listenForCommand(mediaWasPlaying) }
-                        else -> run(heard.text, mediaWasPlaying, isFollowUp = false)
+                        // "Stop" is not among these: after the wake word it turns JARVIS off.
+                        else -> if (CLOSE.matches(heard.text)) sayLast("Okay.") else run(heard.text, mediaWasPlaying, isFollowUp = false)
                     }
                     is Heard.Problem -> sayLast(heard.message)
                     Heard.Nothing -> waitForWakeWord()
@@ -141,7 +142,7 @@ internal class VoiceLoop(
                             listenOn(beep = false)
                         }
                         heard.speaker == Speaker.UNSURE -> askAgain { listenOn() }
-                        GOODBYE.matches(heard.text) -> sayLast("Okay.")
+                        GOODBYE.matches(heard.text) || CLOSE.matches(heard.text) -> sayLast("Okay.")
                         // A call has begun meanwhile, so this was for someone else.
                         !mayListenOn() -> waitForWakeWord()
                         else -> run(heard.text, isMediaPlaying(), isFollowUp = true)
@@ -294,14 +295,17 @@ internal class VoiceLoop(
         ears.listen(beep = true) { heard ->
             if (turn == step) {
                 nextStep()
-                val settled = when (heard) {
-                    is Heard.Words -> engine.answerSpoken(
-                        asked.id, heard.text, surelyUser = heard.speaker == Speaker.SURE,
-                    )
-                    is Heard.Problem -> true
-                    Heard.Nothing -> false
-                }
-                if (!settled) listenForAnswer(asked, triesLeft - 1)
+                if (heard !is Heard.Words) return@listen listenForAnswer(asked, triesLeft - 1)
+                val settled = engine.answerSpoken(
+                    asked.id, heard.text, surelyUser = heard.speaker == Speaker.SURE,
+                )
+                if (settled) return@listen
+                // Silence after a "yes" would leave the user guessing.
+                val hint = SpokenAnswer.hint(heard.text, asked.action)
+                    ?.takeIf { heard.speaker != Speaker.OTHER }
+                    ?: return@listen listenForAnswer(asked, triesLeft - 1)
+                val said = nextStep()
+                mouth.speak(hint) { if (said == step) listenForAnswer(asked, triesLeft - 1) }
             }
         }
     }
@@ -327,6 +331,12 @@ internal class VoiceLoop(
 
         /** Android's recognizer gives up after about five seconds of silence. */
         const val CHANCES = 2
+
+        /** Gives up what was going on, also right after the wake word. */
+        val CLOSE = Regex(
+            "\\s*(?:please )?(?:close(?: it| that)?|exit|quit|cancel(?: it| that)?|never ?mind)[\\s.!]*",
+            RegexOption.IGNORE_CASE,
+        )
 
         /** Without the wake word, "stop" ends the conversation. "Jarvis stop" stops JARVIS. */
         val GOODBYE = Regex(

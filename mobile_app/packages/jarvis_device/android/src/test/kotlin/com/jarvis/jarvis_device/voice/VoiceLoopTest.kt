@@ -172,6 +172,41 @@ class VoiceLoopTest {
         assertEndsQuietly()
     }
 
+    @Test fun `a plain yes is told what to say, and still does nothing`() {
+        askToOpenSite()
+        finishSpeaking()
+        hear("Yes.")
+        assertEquals("Say yes, open, to go ahead. Or say no to cancel.", said)
+        assertEquals(emptyList<String>(), bench.phone.calls)
+        finishSpeaking()
+        hear("yes, open")
+        assertEquals(1, bench.phone.calls.size)
+    }
+
+    @Test fun `a hiccup of the recognizer does not end the question`() {
+        askToOpenSite()
+        finishSpeaking()
+        onHeard!!.invoke(Heard.Problem("I could not listen just now."))
+        hear("yes, open")
+        assertEquals(1, bench.phone.calls.size)
+    }
+
+    @Test fun `close gives up, also after the wake word, and leaves JARVIS on`() {
+        for (words in listOf("close", "Cancel that.", "exit")) {
+            wake()
+            hear(words)
+            assertEquals("Okay.", said)
+            finishSpeaking()
+            assertTrue(words, onWakeWord != null)
+        }
+        askToOpenSite()
+        finishSpeaking()
+        hear("close it")
+        assertEquals("Okay, cancelled.", said)
+        assertFalse(bench.store.stopped)
+        assertEquals(1, commands)
+    }
+
     @Test fun `touching the screen while it listens ends the question`() {
         askToOpenSite()
         finishSpeaking()
@@ -488,6 +523,8 @@ class VoiceLoopTest {
         finishSpeaking()
         hear("yes, open", Speaker.OTHER)
         hear("yes, open", Speaker.USER)
+        assertTrue(said, "tap Confirm" in said)
+        finishSpeaking()
         assertEquals(emptyList<String>(), bench.phone.calls)
         hear("yes, open", Speaker.SURE)
         assertEquals(1, bench.phone.calls.size)

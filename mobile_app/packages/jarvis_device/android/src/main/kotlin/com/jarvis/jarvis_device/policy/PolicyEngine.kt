@@ -215,7 +215,11 @@ internal class PolicyEngine(
             isLocked() && !mayBeLocked -> ToolError("locked", UNLOCK)
             else -> null
         }
-        if (problem != null) return refuse(question, problem)
+        if (problem != null) {
+            // Otherwise the language model would go on, with one question after the other.
+            if (!yes) endCommand(question.session.id)
+            return refuse(question, problem)
+        }
         question.session.used(uptime())
         run(question.action, question.session, true, question.reply)
     }
@@ -246,7 +250,7 @@ internal class PolicyEngine(
 
     private val Action.runsLockedFromLaptop get() = this is PlaceCall || this is SendSms
 
-    /** No answer in time counts as a no. */
+    /** No answer in time counts as a no, and a no ends the whole command. */
     fun expire(id: String) {
         val question = pending(id) ?: return
         pending = null
@@ -256,6 +260,7 @@ internal class PolicyEngine(
 
     private fun expire(question: Confirmation) {
         limit.failed()
+        endCommand(question.session.id)
         refuse(question, ToolError("expired", "I did not get a yes in time, so I did nothing."))
     }
 
@@ -304,6 +309,7 @@ internal class PolicyEngine(
                 { error ->
                     if (needsYes) limit.failed()
                     val known = error as? ToolError
+                    if (known?.code == ScreenControl.LEFT_APP) endCommand(session.id)
                     Reply(
                         Status.FAILED, known?.code ?: "error", known?.message ?: "That did not work.",
                     )

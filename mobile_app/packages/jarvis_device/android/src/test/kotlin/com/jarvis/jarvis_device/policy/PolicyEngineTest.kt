@@ -87,6 +87,29 @@ class PolicyEngineTest {
         assertEquals(emptyList<String>(), phone.calls)
     }
 
+    @Test fun `a no or no answer ends the whole command`() {
+        for (settle in listOf<(Confirmation) -> Unit>(
+            { bench.engine.answer(it.id, false) },
+            { bench.engine.answerSpoken(it.id, "stop") },
+            { bench.engine.answerSpoken(it.id, "Close it.") },
+            { bench.engine.expire(it.id) },
+        )) {
+            val session = bench.engine.beginCommand(Origin.VOICE, "find a price")!!
+            bench.submit(session, "open_url", """{"url":"https://example.com/a"}""")
+            val asked = bench.asked.size
+            settle(bench.asked.last().also { bench.engine.shown(it.id) })
+            // What a language model does next: another try, or another app.
+            assertEquals(
+                "no_session",
+                bench.submit(session, "open_url", """{"url":"https://example.com/b"}""")?.code,
+            )
+            assertEquals("no_session", bench.submit(session, "open_app", """{"name":"whatsapp"}""")?.code)
+            assertEquals(asked, bench.asked.size)
+        }
+        assertEquals(emptyList<String>(), phone.calls)
+        assertFalse("only this command", bench.store.stopped)
+    }
+
     @Test fun `a yes after 15 seconds is too late`() {
         val question = bench.question()
         bench.time += 15_000

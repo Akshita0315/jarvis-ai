@@ -228,11 +228,17 @@ class SmartPath {
         {'status': 'dry_run', 'message': message},
         null,
       ),
-      // The user stopped JARVIS or the command ran out of time.
-      ToolFailure(code: 'stopped' || 'no_session', :final message) => (
-        const <String, Object?>{},
-        message,
-      ),
+      // The user stopped JARVIS, said no or left the app, or time ran out. The
+      // engine has ended the command, so nothing more could run anyway.
+      ToolFailure(
+        code: 'stopped' ||
+            'no_session' ||
+            'cancelled' ||
+            'expired' ||
+            'left_app',
+        :final message,
+      ) =>
+        (const <String, Object?>{}, message),
       ToolFailure(:final message) => (
         {'status': 'refused', 'message': message},
         null,

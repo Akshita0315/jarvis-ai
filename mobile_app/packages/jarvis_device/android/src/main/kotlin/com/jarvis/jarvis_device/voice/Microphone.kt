@@ -172,6 +172,7 @@ internal class Microphone(
         /** Null when anyone may give commands. */
         private val check: SpeakerCheck?,
         private val onHeard: (Heard) -> Unit,
+        private val mayRetry: Boolean = true,
     ) : RecognitionListener {
         private val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         private val giveUp = Runnable { finish(Heard.Nothing) }
@@ -181,6 +182,9 @@ internal class Microphone(
         private var recording: Recording? = null
         private var toRecognizer: ParcelFileDescriptor? = null
         private var fromUs: ParcelFileDescriptor? = null
+
+        /** What the recognizer had so far. Some give an empty result at the end. */
+        private var soFar = ""
 
         fun start() {
             focus.take()
@@ -221,6 +225,7 @@ internal class Microphone(
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             .apply {
                 val sound = fromUs ?: return@apply
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, sound)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                 putExtra(
@@ -253,8 +258,7 @@ internal class Microphone(
         }
 
         override fun onResults(results: Bundle) {
-            val words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                ?.firstOrNull()?.trim().orEmpty()
+            val words = wordsIn(results).ifEmpty { soFar }
             val check = this.check
             val sound = recording?.soFar()
             if (words.isEmpty()) {
@@ -288,10 +292,24 @@ internal class Microphone(
                 } else {
                     finish(Heard.Problem("This phone cannot recognize English offline."))
                 }
+                SpeechRecognizer.ERROR_SERVER_DISCONNECTED, SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                    if (mayRetry) retry() else finish(Heard.Problem("I could not listen just now."))
                 SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> finish(Heard.Problem(download()))
                 else -> finish(Heard.Problem("I could not listen just now."))
             }
         }
+
+        /** Android's recognizer sometimes drops out. A new one mostly works. */
+        private fun retry() {
+            close()
+            val next = Sentence(beep, check, onHeard, mayRetry = false)
+            sentence = next
+            main.postDelayed({ if (sentence === next) next.start() }, RETRY_SENTENCE_MS)
+        }
+
+        private fun wordsIn(results: Bundle?) =
+            results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()?.trim().orEmpty()
 
         private fun download(): String {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -323,7 +341,9 @@ internal class Microphone(
         override fun onRmsChanged(volume: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
-        override fun onPartialResults(results: Bundle?) = Unit
+        override fun onPartialResults(results: Bundle?) {
+            wordsIn(results).takeIf { it.isNotEmpty() }?.let { soFar = it }
+        }
         override fun onEvent(type: Int, params: Bundle?) = Unit
     }
 
@@ -332,6 +352,7 @@ internal class Microphone(
         val LANGUAGES = listOf("en-IN", "en-US")
         const val BUFFERED_FRAMES = 8
         const val RETRY_MS = 5_000L
+        const val RETRY_SENTENCE_MS = 300L
         const val LONGEST_MS = 15_000L
         const val BEEP_MS = 100
         const val CANNOT_CHECK =

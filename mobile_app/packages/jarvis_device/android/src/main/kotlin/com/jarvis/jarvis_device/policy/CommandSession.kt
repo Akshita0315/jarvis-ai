@@ -36,6 +36,9 @@ internal class CommandSession(
     /** An app this command has just opened, which may still be starting. */
     var opening: App? = null
 
+    /** The app this command opened to work in, until it goes elsewhere itself. */
+    var workingIn: App? = null
+
     private var lastUsedAt = startedAt
     private val items = mutableMapOf<String, Any>()
 

@@ -51,6 +51,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 It runs as an Android accessibility service that asks for no events, so it learns nothing in the background. It acts only inside a live command.
 
 - Only in apps ticked in Safety and never in protected ones. This is checked before anything is read.
+- When the user leaves the app a command works in, the command ends. It does not open the app again.
 - Refused as a whole: windows that Android protects (or will not tell about), and screens that mention a UPI PIN, CVV, card number or similar.
 - When any text on the screen is about a code, every number that could be part of it is hidden, even single digits in separate boxes.
 - `tap_element` and `type_text` accept only an element that was shown in the same command. Right before acting, JARVIS checks again that the app, the window and the element are the same.
@@ -107,7 +108,7 @@ The user may link **one** laptop, in Safety, with a fingerprint or PIN and a QR 
 
 | Rule | Now | Later |
 |---|---|---|
-| Confirmation | Native screen, also read aloud while listening is on. Tap Confirm, or say "yes" plus the action ("yes, send"); a plain "yes" is not enough. 15 seconds from the end of the question; one action, one use | |
+| Confirmation | Native screen, also read aloud while listening is on. Tap Confirm, or say "yes" plus the action ("yes, send"); a plain "yes" is not enough, and JARVIS then says what is missing. 15 seconds from the end of the question; one action, one use. **A no, no answer, "stop" or "close" ends the whole command**, so the language model cannot ask again in another way | |
 | Locked phone | Tier 2 needs Android's own unlock first, except calls and SMS confirmed through the laptop | |
 | Limits | 3 confirmed actions a minute. 3 failures in 5 minutes lock Tier 2 for 10 minutes, across restarts | |
 | Kill switch | Notification button, app button, typed "Jarvis stop", or "Hey JARVIS, stop". "Stop" alone, in a conversation without the wake word, only ends the conversation. It also turns the microphone off. Turning it back on needs fingerprint or PIN | "Jarvis stop" without "Hey" needs a wake word model of its own |

@@ -127,6 +127,12 @@ In the app, allow **Notification access** and **Photos** (choose "Allow all"). I
 - [ ] "Share my latest photo", then "yes, share": Android's share screen opens with the newest photo. Close it. The same with "share my last screenshot".
 - [ ] Lock the phone: "read my notifications" asks you to unlock first.
 
+## Stopping
+
+- [ ] Ask for something in an app that needs several steps, such as a stock price. Say "no" to the first question: JARVIS says "Okay, cancelled" and asks nothing more. The same with "stop" and "close".
+- [ ] The same again, but press Home while it works: it stops and does not reopen the app.
+- [ ] Answer a question with only "yes": JARVIS says what to say, and does nothing until then.
+
 ## Your voice only
 
 In Safety, choose **Follow only my voice**. It downloads 27 MB once and has you read ten sentences.
