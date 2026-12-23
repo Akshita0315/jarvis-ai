@@ -1,0 +1,12 @@
+{
+  "text": {
+    "commands": 27,
+    "intent_accuracy": 0.963,
+    "word_error_rate": 0.0
+  },
+  "voice": {
+    "commands": 27,
+    "intent_accuracy": 0.889,
+    "word_error_rate": 0.018
+  }
+}

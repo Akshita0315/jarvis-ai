@@ -262,6 +262,8 @@ cd mobile_app\android
 .\gradlew.bat :jarvis_device:testDebugUnitTest
 ```
 
+Checks that watch from outside (`docs/evals.md`): `evals/redteam.json` holds attacks that both test suites run and that must all fail; add every new trick there, and never remove one to make a test pass. `evals/replay.py` compares what commands do with `evals/baseline.json`. `python -m voice.tracing` starts JARVIS with a stopwatch: `attach()` wraps functions of `voice/assistant.py` by name, so renaming one means changing it there too. It may never write down words. `.github/workflows/checks.yml` runs everything on each push and needs no secrets. Timing needs `requirements-evals.txt`, and so do the tests.
+
 `tests/` holds Python tests (standard `unittest`; pytest is not installed). Device behaviour is checked by hand with `docs/device-checklist.md`. The root `test_*.py` files are manual scripts that act on import, so **do not run bare `pytest`** here: it would collect them.
 
 | Script | What it really does |

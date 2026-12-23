@@ -1,0 +1,32 @@
+{
+  "about": "What JARVIS on the laptop must do with a spoken command. [say, where it goes, tool, arguments]. Where: laptop, phone, chat (the language model) or none. For phone and chat, the last value is the words that are passed on. Run by evals/replay.py. All names are made up.",
+  "commands": [
+    ["open notepad", "laptop", "open_app", {"name": "notepad"}],
+    ["please open calculator", "laptop", "open_app", {"name": "calculator"}],
+    ["open youtube", "laptop", "open_app", {"name": "youtube"}],
+    ["open file explorer", "laptop", "open_app", {"name": "file explorer"}],
+    ["open website example.com", "laptop", "open_url", {"url": "https://example.com"}],
+    ["open downloads folder", "laptop", "open_folder", {"name": "downloads"}],
+    ["open folder documents", "laptop", "open_folder", {"name": "documents"}],
+    ["find file budget", "laptop", "find_files", {"query": "budget"}],
+    ["search files for holiday photos", "laptop", "find_files", {"query": "holiday photos"}],
+    ["create file shopping list", "laptop", "create_file", {"name": "shopping list"}],
+    ["delete file shopping list", "laptop", "delete_file", {"name": "shopping list"}],
+    ["search for train times", "laptop", "web_search", {"query": "train times"}],
+    ["google best pizza in Pune", "laptop", "web_search", {"query": "best pizza in Pune"}],
+    ["open notepad on my laptop", "laptop", "open_app", {"name": "notepad"}],
+    ["open WhatsApp on my phone", "phone", null, "open WhatsApp"],
+    ["on my phone turn on the flashlight", "phone", null, "turn on the flashlight"],
+    ["call mom", "phone", null, "call mom"],
+    ["set an alarm for 7 am on my phone", "phone", null, "set an alarm for 7 am"],
+    ["is my phone charging", "phone", null, "is my phone charging"],
+    ["who was Alan Turing", "chat", null, "who was Alan Turing"],
+    ["what is the capital of France", "chat", null, "what is the capital of France"],
+    ["tell me a joke", "chat", null, "tell me a joke"],
+    ["explain how a rainbow forms", "chat", null, "explain how a rainbow forms"],
+    ["how many days are in a leap year", "chat", null, "how many days are in a leap year"],
+    ["go to sleep", "none", null, null],
+    ["thank you Jarvis", "none", null, null],
+    ["switch to laptop", "none", null, null]
+  ]
+}

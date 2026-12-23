@@ -1,0 +1,22 @@
+groups:
+  - name: jarvis
+    rules:
+      - alert: SlowReplies
+        expr: histogram_quantile(0.95, sum by (le) (rate(jarvis_reply_seconds_bucket[1h]))) > 6
+        for: 10m
+        annotations:
+          summary: One in 20 replies takes more than 6 seconds to start.
+      - alert: ManyFailures
+        expr: >
+          sum(increase(jarvis_commands_total{outcome="failed"}[1h]))
+          / sum(increase(jarvis_commands_total[1h])) > 0.2
+          and sum(increase(jarvis_commands_total[1h])) > 10
+        annotations:
+          summary: More than one command in five fails.
+      - alert: SlowVoiceCheck
+        expr: >
+          histogram_quantile(0.95, sum by (le)
+          (rate(jarvis_stage_seconds_bucket{stage="speaker_id"}[1h]))) > 0.5
+        for: 10m
+        annotations:
+          summary: Checking the voice takes more than half a second.
