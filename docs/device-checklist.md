@@ -158,6 +158,9 @@ In Safety, choose **Follow only my voice**. It downloads 27 MB once and has you 
 
 Set it up with [phone-link.md](phone-link.md). Teach the laptop your voice first.
 
+- [ ] After a command for the phone, say "switch back to laptop", then "open notepad": it opens on the laptop. The same with "Hey JARVIS" instead.
+- [ ] After a command for the phone, say "shutdown Jarvis": it closes on the laptop.
+- [ ] Start the laptop client in a second window: it says that JARVIS is already running, and ends.
 - [ ] `python -m voice.phone_link test` prints the battery level. Note how long it takes, also with the phone asleep for an hour.
 - [ ] "Open WhatsApp on my phone" and "turn on the torch on my phone", with the phone on mobile data.
 - [ ] A friend says the same to the laptop: nothing happens.

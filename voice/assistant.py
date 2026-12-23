@@ -1,11 +1,13 @@
 
 import speech_recognition as sr
+import ctypes
 import re
 import requests
 import sounddevice as sd
 import subprocess
 import sys
 import threading
+import time
 import numpy as np
 
 from pathlib import Path
@@ -67,6 +69,9 @@ LAST_SAID = ""
 # The last command if it got no answer, for "try again": the device, the words
 # and whether it went on from the one before.
 UNANSWERED = None
+
+# What the user said to leave a question of the phone, such as "go to sleep".
+SAID_INSTEAD = None
 
 # How loud the room was when nobody spoke.
 ROOM_NOISE = None
@@ -280,6 +285,7 @@ def record(is_over=lambda: False):
 
         # Calibrate background noise.
         noise_levels = []
+        first_frames = []
 
         # Not after a cut: the user is already talking.
         is_noise_known = CUT_IN and ROOM_NOISE is not None
@@ -302,9 +308,18 @@ def record(is_over=lambda: False):
             )
 
             noise_levels.append(level)
+            first_frames.append(audio.copy())
 
         if noise_levels:
-            ambient_noise = float(np.mean(noise_levels))
+
+            quietest = sorted(noise_levels)
+
+            # A jump means that the user is already talking, which is not noise.
+            ambient_noise = float(
+                np.mean(noise_levels)
+                if quietest[-1] < 3 * quietest[0]
+                else quietest[min(1, len(quietest) - 1)]
+            )
 
         # Measured again next time, in case the room gets louder.
         ROOM_NOISE = None if is_noise_known else ambient_noise
@@ -313,6 +328,10 @@ def record(is_over=lambda: False):
             350,
             ambient_noise * 2.5
         )
+
+        # The words they have already said belong to the command.
+        is_talking = noise_levels and noise_levels[-1] > threshold
+        heard_already = deque(first_frames if is_talking else ())
 
         print("Waiting for speech...")
 
@@ -329,9 +348,15 @@ def record(is_over=lambda: False):
             if is_over():
                 raise speaking.Interrupted
 
-            audio, overflowed = stream.read(
-                FRAME_SAMPLES
-            )
+            if heard_already:
+
+                audio, overflowed = heard_already.popleft(), False
+
+            else:
+
+                audio, overflowed = stream.read(
+                    FRAME_SAMPLES
+                )
 
             if overflowed:
                 continue
@@ -421,7 +446,7 @@ def is_users_voice(result, strict=False):
         speak(
             "I need to be sure it is you. Please say: yes, confirm."
             if strict
-            else "I am not sure that was you. Please say it again."
+            else "Please say that again."
         )
 
         LAST_SAID = said
@@ -438,12 +463,31 @@ def is_yes_to_pending(command):
     )
 
 
+def name_was_said(audio):
+    """Whether "Hey JARVIS" is in the recording. Anyone may say it."""
+
+    name_score = new_name_score()
+
+    # The model needs some sound before the name.
+    audio = np.concatenate([
+        np.zeros(SAMPLE_RATE, dtype=np.int16),
+        np.asarray(audio, dtype=np.int16).reshape(-1),
+        np.zeros(FRAME_SIZE * 3, dtype=np.int16)
+    ])
+
+    return any(
+        name_score(audio[start:start + FRAME_SIZE]) >= WAKE_THRESHOLD
+        for start in range(0, len(audio) - FRAME_SIZE + 1, FRAME_SIZE)
+    )
+
+
 def hear(phone_scrolls=False):
     """Listens once. Returns the user's words and how their voice scored.
 
     While the phone scrolls, its videos may drown out a "stop". So its name is
     enough to stop it, and so is a voice that is only perhaps the user's:
-    stopping does no harm.
+    stopping does no harm. "Hey JARVIS" is always heard, because the laptop
+    finds it without Google.
     """
 
     print("\nListening for your command...")
@@ -460,15 +504,19 @@ def hear(phone_scrolls=False):
         # Before recognition, so that the speech of other people is
         # not sent to Google.
         result = VOICE_CHECK and VOICE_CHECK.score(recorded_audio)
+        verdict = VOICE_CHECK.judge(result) if VOICE_CHECK else Verdict.MATCH
 
-        if (
-            phone_scrolls and VOICE_CHECK
-            and VOICE_CHECK.judge(result) is Verdict.UNSURE
-        ):
+        if phone_scrolls and verdict is Verdict.UNSURE:
 
             print("Perhaps your voice, so the scrolling stops.")
 
             return STOP_SCROLLING, result
+
+        if verdict is not Verdict.MATCH and name_was_said(recorded_audio):
+
+            print("You: Hey JARVIS")
+
+            return ITS_NAME, result
 
         if not is_users_voice(result):
             return None
@@ -550,7 +598,7 @@ def listen():
 def hear_for_phone():
     """The user's words, and whether it was surely their voice."""
 
-    global CUT_IN
+    global CUT_IN, SAID_INSTEAD
 
     heard = hear()
 
@@ -561,6 +609,13 @@ def hear_for_phone():
     CUT_IN = False
 
     command, result = heard
+
+    if leaves_phone(command):
+
+        # That is no answer, so the phone gives the command up.
+        SAID_INSTEAD = command
+
+        raise speaking.Interrupted
 
     return command, (
         VOICE_CHECK.judge(result, strict=True) is Verdict.MATCH
@@ -799,7 +854,7 @@ def normalize_command(command):
 
 def is_sleep_command(command):
 
-    command = normalize_command(command)
+    command = as_heard(command)
 
     # A plain "pause" is for the music.
     if command in {"pause jarvis", "jarvis pause"}:
@@ -808,12 +863,12 @@ def is_sleep_command(command):
     # "I want you to sleep now" means the same as "sleep".
     command = re.sub(
         r"^(?:(?:hey |ok )?jarvis[\s,]+|please |you can |you may "
-        r"|(?:can|could|will) you |i want you to |now )+",
+        r"|(?:can|could|will) you |i want you to |now |ok(?:ay)? |just )+",
         "",
         command
     )
     command = re.sub(
-        r"(?:[\s,]+(?:jarvis|please|now|for now))+$",
+        rf"(?:[\s,]+(?:jarvis|please|now|for now|{_ON_LAPTOP}))+$",
         "",
         command
     )
@@ -822,16 +877,94 @@ def is_sleep_command(command):
 
         "sleep",
         "go to sleep",
+        "go back to sleep",
+        "sleep mode",
         "stop listening",
+        "stop listening to me",
         "stop listening jarvis",
         "standby",
         "enter standby",
         "back to standby",
+        "go to standby",
+        "go back to standby",
+        "standby mode",
         "go into standby"
 
     }
 
     return command in sleep_commands
+
+
+# --------------------------------------------------
+# BACK TO THE LAPTOP, AND CLOSING JARVIS
+# --------------------------------------------------
+
+ITS_NAME = "hey jarvis"
+
+_ON_LAPTOP = r"(?:on|in|from) (?:(?:the|my|this) )?(?:laptop|computer|pc)"
+
+_BEFORE = (
+    r"(?:(?:hey|ok|okay|please|now|no|just|jarvis|(?:can|could|will) you"
+    r"|you can|i (?:want|need|said|told|asked) you(?: to)?|i said|go ahead and)"
+    r"[\s,]+)*"
+)
+_AFTER = r"(?:[\s,]+(?:jarvis|please|now|again|only|instead|mode))*"
+
+# "Search to laptop" is what "switch to laptop" is often heard as. "Switch on
+# my laptop" means something else.
+BACK_TO_LAPTOP = re.compile(
+    rf"{_BEFORE}(?:"
+    r"(?:(?:switch|search|which|go|come|get|shift|move|change|return)"
+    r"(?: back| over| yourself| it)* to|(?:(?:switch|go|come|get) )?back(?: to| on| in)?"
+    r"|talk to|listen on|use|work on)"
+    rf" (?:(?:the|my|this) )?(?:laptop|computer|pc){_AFTER}"
+    r"|(?:leave|exit|disconnect(?: from)?|stop (?:using|controlling|talking to)"
+    rf"|get (?:out of|off)) (?:the |my )?(?:phone|mobile){_AFTER}"
+    r")(?:(?:[\s,]+(?:and|then))+\s+(?P<more>.+))?"
+)
+
+# Never "shut down my laptop": that is not JARVIS.
+CLOSES = re.compile(
+    rf"{_BEFORE}(?:"
+    r"(?:shut ?down|exit|quit|close|stop|turn off|switch off|terminate)"
+    r" (?:jarvis|yourself)"
+    r"|(?:turn|switch|shut) (?:jarvis|yourself) (?:off|down)"
+    r"|shut ?down|exit|quit"
+    rf")(?:[\s,]+(?:jarvis|yourself|completely|please|now|{_ON_LAPTOP}))*"
+)
+
+ONLY_NAME = re.compile(
+    r"(?:(?:hey|hi|hello|ok|okay)[\s,]+)?jarvis(?:[\s,]+(?:jarvis|are you there))*"
+)
+
+THANKS = re.compile(
+    r"(?:(?:ok|okay|great|good)[\s,]+)*(?:thank you|thanks)"
+    r"(?:[\s,]+(?:so much|very much|a lot|jarvis))*"
+)
+
+# What process_command() returns when JARVIS should wait for its name again.
+STANDBY = "standby"
+
+
+def as_heard(command):
+    """In small letters, and "s l e e p" as the word it spells."""
+
+    return re.sub(
+        r"\b(?:[a-z] ){2,}[a-z]\b",
+        lambda spelled: spelled[0].replace(" ", ""),
+        normalize_command(command)
+    )
+
+
+def leaves_phone(command):
+    """Whether this can never be an answer to a question of the phone."""
+
+    words = as_heard(command)
+
+    return bool(
+        is_sleep_command(command) or CLOSES.fullmatch(words)
+        or BACK_TO_LAPTOP.fullmatch(words) or ONLY_NAME.fullmatch(words)
+    )
 
 
 # --------------------------------------------------
@@ -908,7 +1041,7 @@ def process_command(command):
     if not command:
         return True
 
-    words = normalize_command(command)
+    words = as_heard(command)
     has_cut_in, CUT_IN = CUT_IN, False
     unanswered, UNANSWERED = UNANSWERED, None
 
@@ -935,6 +1068,40 @@ def process_command(command):
 
         return True
 
+    back = BACK_TO_LAPTOP.fullmatch(words)
+
+    if back:
+
+        TALKING_TO_PHONE = False
+
+        if back["more"]:
+            return process_command(back["more"])
+
+        speak("Okay, I am back on the laptop.")
+
+        return True
+
+    if ONLY_NAME.fullmatch(words):
+
+        # As after the wake word: a new start, on the laptop.
+        TALKING_TO_PHONE = False
+
+        speak("Yes? I am on the laptop.")
+
+        return True
+
+    if THANKS.fullmatch(words):
+
+        speak("You're welcome.")
+
+        return True
+
+    if is_sleep_command(command):
+
+        TALKING_TO_PHONE = False
+
+        return STANDBY
+
     if words in NEW_CONVERSATION and not TALKING_TO_PHONE:
 
         start_session(str(uuid4()))
@@ -954,7 +1121,7 @@ def process_command(command):
 
     }
 
-    if words in shutdown_commands:
+    if words in shutdown_commands or CLOSES.fullmatch(words):
 
         speak_whole("Shutting down. Goodbye!")
 
@@ -1017,7 +1184,7 @@ def process_command(command):
 
 def continuous_conversation():
 
-    global TALKING_TO_PHONE, CUT_IN
+    global CUT_IN, SAID_INSTEAD
 
     if phone_scrolls():
         stop_scrolling()
@@ -1041,22 +1208,29 @@ def continuous_conversation():
         "Say 'exit' or 'shutdown' to close JARVIS."
     )
 
+    print(
+        "Say 'switch to laptop' or 'Hey JARVIS' to leave your phone."
+    )
+
     print("=" * 50)
 
     while True:
 
         try:
 
-            command = listen()
+            command = SAID_INSTEAD or listen()
+            SAID_INSTEAD = None
 
             if not command:
                 continue
 
+            should_continue = process_command(
+                command
+            )
+
             # Return to standby without resetting
             # the current conversation session.
-            if is_sleep_command(command):
-
-                TALKING_TO_PHONE = False
+            if should_continue == STANDBY:
 
                 speak(
                     "Going back to standby mode. "
@@ -1069,10 +1243,6 @@ def continuous_conversation():
 
                 return True
 
-            should_continue = process_command(
-                command
-            )
-
             if should_continue is False:
 
                 return False
@@ -1083,7 +1253,7 @@ def continuous_conversation():
         except speaking.Interrupted:
 
             # It heard its name while it was working.
-            if not CUT_IN:
+            if not CUT_IN and not SAID_INSTEAD:
 
                 speak_whole("Yes?")
 
@@ -1106,9 +1276,53 @@ def continuous_conversation():
 # MAIN ASSISTANT LOOP
 # --------------------------------------------------
 
+ONLY_COPY = None
+
+
+def is_only_copy():
+    """Whether no other JARVIS runs on this laptop.
+
+    Two would both hear the user and send every command to the phone twice,
+    where the second one cancels the first. Windows forgets the mark when the
+    program ends, however it ends.
+    """
+
+    global ONLY_COPY
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CreateMutexW.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p
+    ]
+
+    mark = kernel32.CreateMutexW(None, False, "Local\\jarvis-voice-client")
+
+    # 183: somebody else has made it.
+    if ctypes.get_last_error() == 183:
+
+        kernel32.CloseHandle(ctypes.c_void_p(mark))
+
+        return False
+
+    ONLY_COPY = mark
+
+    return True
+
+
 def main():
 
     global VOICE_CHECK, PHONE
+
+    if not is_only_copy():
+
+        print(
+            "\nJARVIS is already running in another window. "
+            "Close that one first (Ctrl+C there), then start it here."
+        )
+
+        speak_alone("JARVIS is already running in another window.")
+
+        return
 
     try:
 

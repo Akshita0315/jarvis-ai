@@ -93,6 +93,7 @@ To end the link, choose **Unlink** in Safety on the phone. That works at once, e
 
 ## If the phone does not answer
 
+- Run JARVIS in one window only. Two copies cancel each other's commands. A second one now refuses to start.
 - Open JARVIS on the phone once. Android delivers nothing to an app that was force-stopped.
 - Allow **Display over other apps** and **Unrestricted battery** in JARVIS setup.
 - Check that both clocks are set automatically.

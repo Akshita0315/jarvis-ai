@@ -49,6 +49,8 @@ NEXT_ANSWER = 100
 
 # The phone stops scrolling by itself after this time.
 LONGEST_SCROLLING = 30 * 60
+# Worth a line on the screen, to see where the time goes.
+SLOW = 5
 CONFIRM = 15
 POLL = 0.3
 
@@ -74,6 +76,14 @@ _LAPTOP = re.compile(
     r"(?:laptop|computer|pc)\b[\s,]*",
     re.IGNORECASE,
 )
+# "Open WhatsApp on phone". Not in a message, which may say where someone is.
+_SHORT = {
+    place: re.compile(
+        rf"(?!\s*(?:message|text|send|tell|reply|ask)\b).+?\s(?:on|in)\s+(?:{name})"
+        r"[\s.!?,]*", re.IGNORECASE,
+    )
+    for place, name in (("phone", "phone|mobile"), ("laptop", "laptop|computer|pc"))
+}
 _ABOUT_PHONE = re.compile(
     r"\s*(?:search|find|look)\b.*\bmy (?:phone|mobile)\b"
     r"|.*\bmy (?:phone|mobile)(?:'s|’s| is| has)?\s+"
@@ -144,6 +154,11 @@ def route(command):
             if not before or not after or goes_on:
                 words = f"{before} {after}".strip() or command
                 return place, _as_search(words) if place == "phone" else words
+
+    for place, pattern in _SHORT.items():
+        if pattern.fullmatch(command) and not _IN_MESSAGE.search(command):
+            words = re.sub(r"\s(?:on|in)\s+\w+[\s.!?,]*$", "", command)
+            return place, _as_search(words) if place == "phone" else words
 
     if _ABOUT_PHONE.match(command):
         return "phone", re.sub(
@@ -412,6 +427,9 @@ class PhoneLink:
 
             number += 1
             patience = NEXT_ANSWER
+            waited = time.monotonic() - since
+            if waited > SLOW:
+                print(f"(Your phone took {waited:.0f} seconds.)")
             yield part
             since = time.monotonic()
 

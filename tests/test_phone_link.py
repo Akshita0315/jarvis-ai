@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 import requests
 
 from voice import assistant, phone_link as pl
@@ -42,6 +43,10 @@ class RouteTest(unittest.TestCase):
                 "phone", "message Ravi on WhatsApp saying I am late"),
             "message Ravi saying I left it on my phone and went home": (
                 None, "message Ravi saying I left it on my phone and went home"),
+            "open notepad on laptop": ("laptop", "open notepad"),
+            "open WhatsApp on phone": ("phone", "open WhatsApp"),
+            "message Ravi I am on phone": (None, "message Ravi I am on phone"),
+            "message Ravi I am on laptop": (None, "message Ravi I am on laptop"),
             "open notepad": (None, "open notepad"),
             "what is my phone number": (None, "what is my phone number"),
             "which game on my phone is best for kids": (
@@ -503,6 +508,98 @@ class AssistantTest(unittest.TestCase):
         with mock.patch.object(assistant, "listen", lambda: "sleep"):
             assistant.continuous_conversation()
         self.assertFalse(assistant.TALKING_TO_PHONE)
+
+    def test_switching_back_to_the_laptop(self):
+        for words in ("switch back to laptop", "switch to the laptop",
+                      "search to laptop", "Jarvis, come back to my laptop now",
+                      "I want you to go back to the computer", "leave my phone",
+                      "back on laptop", "Hey Jarvis", "Jarvis"):
+            self.assertEqual(self.say("open WhatsApp on my phone", words),
+                             [("open WhatsApp", False)], words)
+            self.assertFalse(assistant.TALKING_TO_PHONE, words)
+            self.assertIn("laptop", self.said[-1])
+        self.say("open WhatsApp on my phone", "switch to laptop and open notepad")
+        assistant.handle_local_command.assert_called_with("open notepad")
+        for words in ("switch on my laptop", "search laptop prices",
+                      "go back to the last page", "use my phone"):
+            self.assertIsNone(assistant.BACK_TO_LAPTOP.fullmatch(words), words)
+
+    def test_closing_jarvis_works_while_talking_to_the_phone(self):
+        for words in ("shutdown Jarvis", "shut down", "exit Jarvis",
+                      "shutdown Jarvis yourself on laptop", "turn yourself off",
+                      "I want you to search to laptop and turn yourself off",
+                      "Jarvis, shut yourself down please", "close Jarvis"):
+            assistant.TALKING_TO_PHONE = True
+            self.assertIs(assistant.process_command(words), False, words)
+        for words in ("s l e e p", "sleep on laptop", "go back to sleep",
+                      "switch to laptop and go to sleep"):
+            assistant.TALKING_TO_PHONE = True
+            self.assertEqual(
+                assistant.process_command(words), assistant.STANDBY, words)
+            self.assertFalse(assistant.TALKING_TO_PHONE)
+        self.phone.run.assert_not_called()
+        # These are for the devices, and the phone's own stop stays there.
+        for words in ("shut down my laptop", "turn off the torch",
+                      "Jarvis stop on my phone", "close Instagram"):
+            assistant.TALKING_TO_PHONE = True
+            self.assertIs(assistant.process_command(words), True, words)
+
+    def test_its_name_is_heard_in_any_voice(self):
+        self.check.score.return_value = (0.5, 1.0)
+        with mock.patch.object(assistant, "record", return_value=[1]), \
+                mock.patch.object(assistant, "recognizer") as google:
+            for verdict in (Verdict.UNSURE, Verdict.OTHER):
+                self.check.judge.return_value = verdict
+                self.assertIsNone(assistant.listen())
+                with mock.patch.object(
+                    assistant, "new_name_score", lambda: lambda frame: 1.0
+                ):
+                    self.assertEqual(assistant.listen(), assistant.ITS_NAME)
+            google.recognize_google.assert_not_called()
+
+    def test_a_question_of_the_phone_can_be_left(self):
+        self.check.judge.return_value = Verdict.MATCH
+        self.addCleanup(setattr, assistant, "SAID_INSTEAD", None)
+        with mock.patch.object(
+            assistant, "hear", lambda: ("go to sleep", (0.9, 1))
+        ):
+            with self.assertRaises(assistant.speaking.Interrupted):
+                assistant.hear_for_phone()
+        # It goes to standby without listening again.
+        with mock.patch.object(assistant, "listen", self.fail):
+            self.assertTrue(assistant.continuous_conversation())
+
+    def test_thanks_need_no_language_model(self):
+        self.assertEqual(self.say("open WhatsApp on my phone", "thank you Jarvis"),
+                         [("open WhatsApp", False)])
+        self.assertTrue(assistant.TALKING_TO_PHONE)
+
+    def test_only_one_jarvis_runs(self):
+        with mock.patch.object(assistant, "ONLY_COPY", None):
+            first = assistant.is_only_copy()
+            self.assertFalse(assistant.is_only_copy())
+            if first:
+                assistant.ctypes.windll.kernel32.CloseHandle(
+                    assistant.ctypes.c_void_p(assistant.ONLY_COPY))
+
+    def record(self, *levels):
+        """Records from a microphone that hears these levels, 0.1 s each."""
+
+        frames = [np.full((1600, 1), level, dtype=np.int16) for level in levels]
+        stream = mock.MagicMock()
+        stream.__enter__.return_value.read.side_effect = (
+            lambda count: (frames.pop(0), False))
+        with mock.patch.object(assistant.sd, "InputStream", return_value=stream), \
+                mock.patch.object(assistant, "ROOM_NOISE", None):
+            return assistant.record()
+
+    def test_words_said_at_once_are_not_lost(self):
+        spoken = [2000] * 6
+        quiet = [50] * 90
+        # Before, this was taken for a loud room.
+        heard = self.record(50, 60, *spoken, *quiet)
+        self.assertEqual(int((heard == 2000).sum()) // 1600, 6)
+        self.assertIsNone(self.record(*[600] * 5, *[700] * 90))
 
     def test_nothing_is_sent_without_a_link_or_a_known_voice(self):
         for name in ("PHONE", "VOICE_CHECK"):

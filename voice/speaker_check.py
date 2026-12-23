@@ -55,6 +55,11 @@ SENTENCES = [
     "What is on my calendar for the rest of this week?",
     "Open my downloads folder.",
     "Yes, confirm, go ahead and send it.",
+    # Short words match less well, so the limit must know them too.
+    "Hey Jarvis, stop.",
+    "Switch back to laptop.",
+    "Go back to sleep.",
+    "Shut down Jarvis.",
 ]
 
 
@@ -305,7 +310,7 @@ def learn():
     model = SpeakerModel()
     vectors = []
 
-    print("\nI will learn your voice from 10 sentences.")
+    print(f"\nI will learn your voice from {len(SENTENCES)} sentences.")
     print("Sit where you normally do, and speak as you normally do.")
     print("Nobody else should talk. No sound is saved.")
 
