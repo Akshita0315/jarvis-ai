@@ -89,6 +89,20 @@ class SmartPath {
   static const _recentCount = 6;
   static const _recentTime = Duration(minutes: 15);
 
+  /// When the last reply was a question. The next command may answer it.
+  DateTime? _askedAt;
+  static const _answerTime = Duration(minutes: 2);
+
+  /// Simple commands that later ones may go on from, as in "a bit louder". Not
+  /// those with messages or names: these stay on the phone.
+  static const _remembered = {
+    'open_app',
+    'set_volume',
+    'set_brightness',
+    'set_alarm',
+    'set_timer',
+  };
+
   Future<bool> get isReady async => await _device.readAiKey() != null;
 
   /// Whether the user wants something done inside one of their apps.
@@ -97,6 +111,36 @@ class SmartPath {
     final request = await _device.forModel(session);
     return request.problem == null &&
         (namedApp(request.words, request.apps) ?? _stillIn(request)) != null;
+  }
+
+  /// Whether a command may be the answer to a question that the model asked.
+  /// Only once, so that offline phrases soon work again without a network.
+  Future<bool> takesAnswer(String session) async {
+    final asked = _askedAt;
+    _askedAt = null;
+    if (asked == null || DateTime.now().difference(asked) > _answerTime) {
+      return false;
+    }
+    if (!await isReady) return false;
+    final request = await _device.forModel(session);
+    // Someone else may be holding a locked phone.
+    return request.problem == null && !request.locked && request.followUp;
+  }
+
+  /// Keeps an offline command, so that "scroll the reels" after "open
+  /// Instagram" is not taken for the app before it.
+  Future<void> remember(String session, String? tool, String reply) async {
+    if (!_remembered.contains(tool) || !await isReady) return;
+    final request = await _device.forModel(session);
+    if (request.problem != null) return;
+    _add(request.words, reply, namedApp(request.words, request.apps));
+  }
+
+  static bool _isQuestion(String reply) => reply.trimRight().endsWith('?');
+
+  void _add(String words, String reply, String? app) {
+    _recent.add((at: DateTime.now(), words: words, reply: reply, app: app));
+    if (_recent.length > _recentCount) _recent.removeAt(0);
   }
 
   /// The app of the last command, when this one seems to go on from it.
@@ -129,11 +173,20 @@ class SmartPath {
     final request = await _device.forModel(session);
     if (request.problem case final problem?) return (text: problem, ok: false);
 
+    _askedAt = null;
     final now = DateTime.now();
     _recent.removeWhere((one) => now.difference(one.at) > _recentTime);
 
     final named = namedApp(request.words, request.apps);
     final stillIn = named == null ? _stillIn(request) : null;
+    final last = _recent.lastOrNull;
+    final isAnswer =
+        request.followUp &&
+        !request.locked &&
+        last != null &&
+        _isQuestion(last.reply) &&
+        now.difference(last.at) <= _answerTime;
+    final mayBeOthers = request.followUp && !request.surelyUser;
     final messages = <Map<String, Object?>>[
       {'role': 'system', 'content': systemPrompt},
       // Someone else may be holding a locked phone.
@@ -148,7 +201,12 @@ class SmartPath {
             'Phone: local time ${_now(now)}, '
             '${request.locked ? 'locked' : 'unlocked'}.\n'
             'Apps: ${request.apps.isEmpty ? 'none' : request.apps.join(', ')}.\n'
-            '${request.followUp ? '$followUpNote\n' : ''}'
+            '${mayBeOthers ? '$followUpNote\n' : ''}'
+            '${isAnswer
+                ? '${answerNote(last.reply)}\n'
+                : request.followUp
+                ? '$goesOnNote\n'
+                : ''}'
             '${stillIn == null ? '' : '${stillInNote(stillIn)}\n'}'
             'Spoken command: ${request.words}',
       },
@@ -200,7 +258,7 @@ class SmartPath {
 
         if (answer.calls.isEmpty) {
           final text = answer.text;
-          if (request.followUp && notForMe.hasMatch(text)) {
+          if (mayBeOthers && notForMe.hasMatch(text)) {
             return (text: '', ok: false);
           }
           if (isFirstPage && text.contains(RegExp(r'\d'))) {
@@ -232,13 +290,8 @@ class SmartPath {
             continue;
           }
           if (text.isEmpty) return (text: 'Done.', ok: true);
-          _recent.add((
-            at: now,
-            words: request.words,
-            reply: text,
-            app: named ?? stillIn,
-          ));
-          if (_recent.length > _recentCount) _recent.removeAt(0);
+          _add(request.words, text, named ?? stillIn);
+          if (_isQuestion(text)) _askedAt = DateTime.now();
           return (text: text, ok: true);
         }
 

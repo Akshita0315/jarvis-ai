@@ -86,6 +86,18 @@ class LaptopConversationTest {
         assertEquals(Origin.LAPTOP, bench.log.entries.last().origin)
     }
 
+    @Test fun `the model learns that a command goes on from the last one`() {
+        answersAtOnce = false
+        for (goesOn in listOf(true, false)) {
+            receive("command") { put("words", "the second one").put("follow_up", goesOn) }
+            val request = bench.engine.forModel(session)
+            assertEquals(goesOn, request.isFollowUp)
+            assertTrue(request.isSurelyUser)
+        }
+        receive("command") { put("words", "jarvis stop").put("follow_up", true) }
+        assertTrue("stopped" in sent.last().getString("text"))
+    }
+
     @Test fun `a message needs the whole question and a sure yes`() {
         askForSms()
         assertTrue("9 8 7 6 5 4 3 2 1 0" in sent.last().getString("text"))

@@ -81,6 +81,7 @@ internal class FakePhone : PhoneControls {
     var events = listOf<CalendarEvent>()
 
     override fun contactsLike(name: String) = contacts
+    override fun allContacts() = contacts
     override fun contactWith(number: String) =
         contacts.find { People.plainNumber(it.number)?.takeLast(10) == number.takeLast(10) }
     override fun isEmergencyNumber(number: String) = number == "118"

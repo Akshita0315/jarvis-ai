@@ -45,6 +45,29 @@ class PeopleTest {
         assertEquals("contact_not_found", call("Ravi")?.code)
     }
 
+    @Test fun `a name that was heard a little wrong is found, and read out as it is`() {
+        val more = listOf(
+            Person("Rasgulla", "9833333333", "Mobile", contact = 5),
+            Person("Anita Rao", "9844444444", "Mobile", contact = 6),
+            Person("Anika Sen", "9855555555", "Mobile", contact = 7),
+        )
+        for (heard in listOf("rasgulle", "Ras Gullu", "rasgula")) {
+            val bench = Bench().apply { phone.contacts += more }
+            assertNull(heard, bench.command("place_call", """{"to":"$heard"}"""))
+            assertEquals("Call Rasgulla, Mobile, 9833333333", bench.asked.single().action.description)
+            assertEquals("nothing without a yes", emptyList<String>(), bench.phone.calls)
+        }
+        phone.contacts += more
+        assertEquals("several_contacts", call("Anira")?.code)
+        for (other in listOf("Ashu", "Rasputin", "Pasgulla", "rasgulla saying hello")) {
+            assertEquals(other, "contact_not_found", call(other)?.code)
+        }
+        bench.command("find_contact", """{"name":"rasgulle"}""")
+        assertEquals(true, data()["only_similar"])
+        bench.command("find_contact", """{"name":"Rasgulla"}""")
+        assertEquals(false, data()["only_similar"])
+    }
+
     @Test fun `names on a locked phone stay private`() {
         bench.locked = true
         assertFalse("Rao" in call("Asha")?.message.orEmpty())

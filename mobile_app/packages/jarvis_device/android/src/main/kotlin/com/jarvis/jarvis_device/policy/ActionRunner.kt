@@ -100,12 +100,16 @@ internal class ActionRunner(
             "weekday" to now().dayOfWeek.name.lowercase(),
             "time_zone" to ZoneId.systemDefault().id,
         )
-        is FindContact -> mapOf(
-            "contacts" to People.bestMatches(action.name, phone.contactsLike(action.name)).take(20)
-                .map {
+        is FindContact -> {
+            val exact = People.bestMatches(action.name, phone.contactsLike(action.name))
+            val found = exact.ifEmpty { People.soundingLike(action.name, phone.allContacts()) }
+            mapOf(
+                "contacts" to found.take(20).map {
                     mapOf("contact_id" to session.remember(it), "name" to it.name, "label" to it.label)
                 },
-        )
+                "only_similar" to (exact.isEmpty() && found.isNotEmpty()),
+            )
+        }
         is SearchPhone -> {
             val words = action.query.split(Regex("[\\s,.?!]+")).filter {
                 it.isNotEmpty() && it.lowercase() !in UNSAID

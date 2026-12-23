@@ -28,5 +28,6 @@ def speak(text):
 
 
 if __name__ == "__main__":
-    text = sys.stdin.read()
+    # Windows would otherwise read it in an old encoding without "₹".
+    text = sys.stdin.buffer.read().decode("utf-8")
     speak(text)

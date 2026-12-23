@@ -264,6 +264,68 @@ void main() {
     });
   });
 
+  test('the next words may answer the question of the model', () async {
+    device.followUp = device.surelyUser = true;
+    answers = [says('What should I say?'), says('Sent.'), says('Called.')];
+    await router.handle('get in touch with rasgulla');
+    // Offline, this would be a call.
+    await router.handle('call me later');
+    expect(device.proposals, isEmpty);
+    expect(messages(1).map((one) => one['content']), [
+      systemPrompt,
+      'get in touch with rasgulla',
+      'What should I say?',
+      allOf(
+        contains(answerNote('What should I say?')),
+        isNot(contains(followUpNote)),
+      ),
+    ]);
+    // "Sent." asked nothing, so offline phrases are quick again.
+    await router.handle('torch on');
+    expect(device.proposals.single.$2, 'set_flashlight');
+    expect(requests, hasLength(2));
+  });
+
+  test(
+    'offline phrases work after a question once the network is gone',
+    () async {
+      device.followUp = true;
+      answers = [says('Which one?'), 401];
+      await router.handle('do the thing');
+      await router.handle('torch on');
+      expect(device.proposals, isEmpty);
+      await router.handle('torch on');
+      expect(device.proposals.single.$2, 'set_flashlight');
+    },
+  );
+
+  test('an app that was opened offline is the one to go on in', () async {
+    device.apps = ['Groww', 'Instagram'];
+    device.followUp = device.surelyUser = true;
+    device.data = {'opened': 'Instagram'};
+    answers = [says('It is 5 rupees.'), says('It is 5 rupees.'), says('Okay.')];
+    await router.handle('price of Infosys on Groww');
+    await router.handle('open Instagram');
+    answers = [says('Okay.')];
+    await router.handle('scroll the reels please');
+    expect(
+      messages(requests.length - 1).last['content'],
+      allOf(
+        contains(goesOnNote),
+        contains(stillInNote('Instagram')),
+        isNot(contains('app Groww')),
+      ),
+    );
+  });
+
+  test('messages sent offline are not kept for the model', () async {
+    device.data = {'to': 'mom', 'sent': true};
+    await router.handle('message mom saying the secret party is on');
+    answers = [says('Fine.')];
+    await router.handle('how are you today');
+    expect(jsonEncode(requests.single.body), isNot(contains('party')));
+  });
+
   group('searching in an app', () {
     Json item(String id, String text, [String kind = 'item']) => {
       'element_id': id,

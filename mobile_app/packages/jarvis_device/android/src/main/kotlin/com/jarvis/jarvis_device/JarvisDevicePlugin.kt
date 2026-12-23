@@ -42,7 +42,7 @@ class JarvisDevicePlugin : FlutterPlugin, JarvisDeviceApi {
         val request = safety.engine.forModel(session)
         return SmartRequest(
             request.words, request.tools.toList(), request.apps, request.isLocked,
-            request.isFollowUp, request.problem,
+            request.isFollowUp, request.isSurelyUser, request.problem,
         )
     }
 

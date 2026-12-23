@@ -14,6 +14,7 @@ void main() {
   late FakeDevice device;
   late FastPath fastPath;
   late Set<String> contacts;
+  late Set<String> similar;
 
   const nothingNew = {'notifications': <Object?>[], 'more': 0, 'not_read': 0};
 
@@ -23,12 +24,18 @@ void main() {
 
   setUp(() {
     contacts = {'mom', 'asha', 'asha rao'};
+    similar = {};
     device = FakeDevice()
       ..answer = (tool, args) => switch (tool) {
         'find_contact' => {
           'contacts': [
-            if (contacts.contains('${args['name']}'.toLowerCase())) {},
+            if ({
+              ...contacts,
+              ...similar,
+            }.contains('${args['name']}'.toLowerCase()))
+              {},
           ],
+          'only_similar': similar.contains('${args['name']}'.toLowerCase()),
         },
         'send_chat_message' => {'to': args['to'], 'sent': true},
         'list_notifications' => nothingNew,
@@ -57,6 +64,16 @@ void main() {
       'send_chat_message',
       {'to': 'Asha Rao', 'message': "I'm late"},
     ]);
+    similar = {'rasgulle', 'ras gullu', 'asha rain'};
+    for (final (words, name) in [
+      ('message rasgulle hello there', 'rasgulle'),
+      ('message Ras Gullu hello there', 'Ras Gullu'),
+      // One that is right wins over a longer one that only sounds alike.
+      ('message Asha rain hello there', 'Asha'),
+    ]) {
+      await say(words);
+      expect((last()[1]! as Map)['to'], name);
+    }
     await say('tell mom dinner is ready');
     expect(last().last, {'to': 'mom', 'message': 'dinner is ready'});
     // Unknown names go on to the phone, which says that it cannot find them.

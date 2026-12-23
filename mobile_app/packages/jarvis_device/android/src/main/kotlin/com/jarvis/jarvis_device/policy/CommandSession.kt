@@ -17,7 +17,7 @@ internal class CommandSession(
     private val startedAt: Long,
     /** Something was playing on the speaker, so it may be what gave the command. */
     val mediaWasPlaying: Boolean = false,
-    /** Heard after a reply, without the wake word, so it may not be meant for JARVIS. */
+    /** Heard after a reply, without the wake word. By voice, it may not be meant for JARVIS. */
     val isFollowUp: Boolean = false,
 ) {
     /** Everything the user said for this command. */

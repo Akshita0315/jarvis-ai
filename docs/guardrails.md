@@ -38,7 +38,7 @@ The tier is part of each `Action` in Kotlin, so an action without one does not c
 - `search_phone` finds apps, contacts and pictures by name and opens nothing. Documents would need access to all files, which is on the list of permissions JARVIS never asks for.
 - Once a command has read outside text (picture names, calendar, screen, chats, notifications, what is playing), `web_search`, `navigate_to`, `open_url` and `get_weather` become Tier 2, because they could carry that text away.
 - `open_app` opens only apps ticked in Safety. New apps start unticked.
-- **Calls and messages:** the question gives the contact, the number and the whole text. When several contacts or numbers fit, JARVIS says so and does nothing. A number that is not in the contacts must have been said by the user in that command. Codes such as `*21#` are never dialled, and messages do not go to short numbers.
+- **Calls and messages:** the question gives the contact, the number and the whole text. If no contact has the name, one that is spelled almost the same is offered (same first letter, one or two letters different, at least five letters): speech recognition writes "Rasgulle" for Rasgulla. The question reads out the real name. When several contacts or numbers fit, JARVIS says so and does nothing. A number that is not in the contacts must have been said by the user in that command. Codes such as `*21#` are never dialled, and messages do not go to short numbers.
 - An **emergency number** only opens the dialler, so it needs no yes and works on a locked phone.
 - **WhatsApp:** see below. It must be ticked in Safety.
 - **Memories** stay encrypted on the phone and can be seen and cleared in Safety.

@@ -191,6 +191,7 @@ class SmartRequest {
     required this.apps,
     required this.locked,
     required this.followUp,
+    required this.surelyUser,
     this.problem,
   });
 
@@ -203,8 +204,12 @@ class SmartRequest {
 
   bool locked;
 
-  /// Heard after a reply, without the wake word. It may be other people talking.
+  /// Heard after a reply, without the wake word, so it may go on from it.
   bool followUp;
+
+  /// The laptop has checked the voice. Otherwise a [followUp] may be other
+  /// people talking.
+  bool surelyUser;
 
   String? problem;
 
@@ -215,6 +220,7 @@ class SmartRequest {
       apps,
       locked,
       followUp,
+      surelyUser,
       problem,
     ];
   }
@@ -230,7 +236,8 @@ class SmartRequest {
       apps: (result[2]! as List<Object?>).cast<String>(),
       locked: result[3]! as bool,
       followUp: result[4]! as bool,
-      problem: result[5] as String?,
+      surelyUser: result[5]! as bool,
+      problem: result[6] as String?,
     );
   }
 
@@ -243,7 +250,7 @@ class SmartRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(followUp, other.followUp) && _deepEquals(problem, other.problem);
+    return _deepEquals(words, other.words) && _deepEquals(tools, other.tools) && _deepEquals(apps, other.apps) && _deepEquals(locked, other.locked) && _deepEquals(followUp, other.followUp) && _deepEquals(surelyUser, other.surelyUser) && _deepEquals(problem, other.problem);
   }
 
   @override
@@ -252,7 +259,7 @@ class SmartRequest {
 
   @override
   String toString() {
-    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, followUp: $followUp, problem: $problem)';
+    return 'SmartRequest(words: $words, tools: $tools, apps: $apps, locked: $locked, followUp: $followUp, surelyUser: $surelyUser, problem: $problem)';
   }
 }
 

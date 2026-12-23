@@ -35,14 +35,33 @@ class RouteTest(unittest.TestCase):
             "search the web for cats on my phone": ("phone", "search the web for cats"),
             "search Infosys in Groww on my phone": ("phone", "search Infosys in Groww"),
             "open notepad on my laptop": ("laptop", "open notepad"),
-            "open notepad": ("laptop", "open notepad"),
-            "what is my phone number": ("laptop", "what is my phone number"),
+            "open WhatsApp on my phone and message rasgulla saying hello": (
+                "phone", "open WhatsApp and message rasgulla saying hello"),
+            "message Ravi on WhatsApp on my phone saying I am late": (
+                "phone", "message Ravi on WhatsApp saying I am late"),
+            "message Ravi saying I left it on my phone and went home": (
+                None, "message Ravi saying I left it on my phone and went home"),
+            "open notepad": (None, "open notepad"),
+            "what is my phone number": (None, "what is my phone number"),
             "which game on my phone is best for kids": (
-                "laptop", "which game on my phone is best for kids"),
-            "search for a new phone": ("laptop", "search for a new phone"),
+                None, "which game on my phone is best for kids"),
+            "search for a new phone": (None, "search for a new phone"),
         }.items():
             with self.subTest(command):
                 self.assertEqual(pl.route(command), expected)
+
+    def test_what_only_a_phone_can_do(self):
+        for command in (
+            "call Ras Gullu", "message rasgulla saying hello", "send an SMS to mom",
+            "I want you to turn on the torch", "please read my notifications",
+            "open WhatsApp and message Ravi", "WhatsApp Ravi saying where are you",
+        ):
+            self.assertTrue(pl.only_phone(command), command)
+        for command in (
+            "open notepad", "what is a message queue", "text file ideas",
+            "call me sir", "tell me a joke", "search for WhatsApp web",
+        ):
+            self.assertFalse(pl.only_phone(command), command)
 
 
 class EnvelopeTest(unittest.TestCase):
@@ -158,11 +177,28 @@ class PhoneLinkTest(unittest.TestCase):
         self.assertIs(phone.got[-1]["sure"], False)
 
     def test_a_missing_detail(self):
-        self.heard = [("Ravi", True), None]
+        self.heard = [("Ravi", True), None, None]
         phone = self.run_with(
             {"type": "ask", "text": "Who to?"}, {"type": "ask", "text": "What?"},
             {"type": "reply", "text": "Okay."})
         self.assertEqual([m["words"] for m in phone.got[1:]], ["Ravi", ""])
+
+    def test_an_answer_that_was_not_heard_well_gets_a_second_try(self):
+        self.heard = [None, ("Ravi", True)]
+        phone = self.run_with(
+            {"type": "ask", "text": "Who to?"}, {"type": "reply", "text": "Okay."})
+        self.assertEqual(phone.got[-1]["words"], "Ravi")
+
+    def test_a_closed_connection_is_opened_again(self):
+        firebase = pl.Firebase.__new__(pl.Firebase)
+        firebase._session = mock.Mock()
+        firebase._database = "https://x"
+        good = mock.Mock(json=lambda: {"r1": "a"})
+        firebase._session.request.side_effect = [requests.ConnectionError, good]
+        self.assertEqual(firebase.read("box"), {"r1": "a"})
+        firebase._session.request.side_effect = requests.ConnectionError
+        with self.assertRaises(requests.ConnectionError):
+            firebase.read("box")
 
     def test_silence_and_strange_answers(self):
         self.run_with()
@@ -230,6 +266,17 @@ class PhoneLinkTest(unittest.TestCase):
             pl.app_settings(services)
 
 
+class SpeechTest(unittest.TestCase):
+    def test_prices_are_spoken(self):
+        self.assertEqual(
+            assistant.as_spoken("*Infosys* is ₹1,106.00, TCS Rs. 3,010.50."),
+            "Infosys is 1,106 rupees, TCS 3,010.50 rupees.")
+        with mock.patch.object(assistant.subprocess, "run") as run, \
+                mock.patch("builtins.print"):
+            assistant.speak("₹407.65 €5 नमस्ते")
+        run.call_args.kwargs["input"].encode(run.call_args.kwargs["encoding"])
+
+
 class AssistantTest(unittest.TestCase):
     def setUp(self):
         self.said = []
@@ -237,7 +284,7 @@ class AssistantTest(unittest.TestCase):
         self.check = mock.Mock()
         for name, value in (
             ("PHONE", self.phone), ("VOICE_CHECK", self.check),
-            ("speak", self.said.append), ("LAST_WAS_FOR_PHONE", False),
+            ("speak", self.said.append), ("TALKING_TO_PHONE", False),
             ("handle_local_command", mock.Mock(return_value="local")),
         ):
             patch = mock.patch.object(assistant, name, value)
@@ -252,17 +299,58 @@ class AssistantTest(unittest.TestCase):
         assistant.handle_local_command.assert_called_with("open notepad")
         self.assertEqual(self.phone.run.call_count, 1)
 
-    def test_a_follow_up_goes_to_the_same_device(self):
-        assistant.process_command("price of Tata Motors on Groww on my phone")
-        self.assertEqual(self.phone.run.call_args[0][0], "price of Tata Motors on Groww")
-        assistant.process_command("and Infosys")
-        self.assertEqual(self.phone.run.call_args[0][0], "and Infosys")
-        assistant.process_command("and open notepad on my laptop")
-        assistant.process_command("what about Paint")
-        self.assertEqual(self.phone.run.call_count, 2)
-        assistant.process_command("open WhatsApp on my phone")
-        assistant.process_command("open notepad")
-        self.assertEqual(self.phone.run.call_count, 3)
+    def say(self, *commands):
+        """What the phone got: the words, and whether they go on from the last."""
+
+        self.phone.run.reset_mock()
+        for command in commands:
+            assistant.process_command(command)
+        return [
+            (call.args[0], call.kwargs["follow_up"])
+            for call in self.phone.run.call_args_list
+        ]
+
+    def test_the_conversation_stays_with_the_phone(self):
+        self.assertEqual(self.say(
+            "check it again and message rasgulla on WhatsApp on my phone",
+            "hello I am testing Jarvis I am Jarvis", "Tata Motors",
+            "what is the price of Infosys", "open calculator",
+        ), [
+            ("check it again and message rasgulla on WhatsApp", False),
+            ("hello I am testing Jarvis I am Jarvis", True), ("Tata Motors", True),
+            ("what is the price of Infosys", True), ("open calculator", True),
+        ])
+        assistant.handle_local_command.assert_not_called()
+
+    def test_the_laptop_gets_what_is_only_for_it(self):
+        for command in ("open notepad", "open my downloads folder",
+                        "delete file notes.txt", "what time is it on my laptop"):
+            self.assertEqual(
+                self.say("open WhatsApp on my phone", command, "tell me a joke"),
+                [("open WhatsApp", False)], command)
+        # A yes to deleting a file here is not for the phone.
+        self.say("open WhatsApp on my phone")
+        with mock.patch.object(
+            assistant.system_control, "PENDING_ACTION", {"type": "delete"}
+        ):
+            self.assertEqual(self.say("yes"), [])
+
+    def test_what_only_the_phone_can_do_needs_no_device_name(self):
+        self.assertEqual(self.say("call Ras Gullu"), [("call Ras Gullu", False)])
+        with mock.patch.object(assistant, "PHONE", None):
+            assistant.TALKING_TO_PHONE = False
+            self.assertEqual(self.say("call Ras Gullu"), [])
+
+    def test_sleep_ends_the_talk_with_the_phone(self):
+        for words in ("sleep", "I want you to sleep", "pause Jarvis",
+                      "Jarvis, please go to sleep now."):
+            self.assertTrue(assistant.is_sleep_command(words), words)
+        for words in ("pause", "pause the music", "I want to sleep early", ""):
+            self.assertFalse(assistant.is_sleep_command(words), words)
+        assistant.TALKING_TO_PHONE = True
+        with mock.patch.object(assistant, "listen", lambda: "sleep"):
+            assistant.continuous_conversation()
+        self.assertFalse(assistant.TALKING_TO_PHONE)
 
     def test_nothing_is_sent_without_a_link_or_a_known_voice(self):
         for name in ("PHONE", "VOICE_CHECK"):

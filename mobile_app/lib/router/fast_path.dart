@@ -13,7 +13,8 @@ class FastPath {
   /// Asks the user aloud. Null when there is no answer.
   final Future<String?> Function(String session, String question) _ask;
 
-  bool isWebSearch(String text) => _matcher.match(text)?.tool == 'web_search';
+  /// The tool that [text] stands for, or null when no phrase matches.
+  String? toolFor(String text) => _matcher.match(text)?.tool;
 
   /// Null when no phrase matches. [FastReply.code] says why it did not work.
   Future<FastReply?> run(String session, String text) async {
@@ -50,18 +51,23 @@ class FastPath {
     Map<String, Object?> args,
   ) async {
     final words = '${args[argument]} ${args['message']}'.split(RegExp(r'\s+'));
+    int? similar;
     for (var count = words.length.clamp(1, 3); count > 0; count--) {
-      final name = words.take(count).join(' ');
       final found = await _executor.run(session, 'find_contact', {
-        'name': name,
+        'name': words.take(count).join(' '),
       });
       if (found is! ToolSuccess) return;
-      if ((found.data['contacts'] as List?)?.isNotEmpty ?? false) {
-        args[argument] = name;
-        args['message'] = words.skip(count).join(' ');
-        return;
+      if ((found.data['contacts'] as List?)?.isEmpty ?? true) continue;
+      if (found.data['only_similar'] != true) {
+        similar = count;
+        break;
       }
+      // A shorter name that is right wins: "Asha rain" is not Asha Jain.
+      similar ??= count;
     }
+    if (similar == null) return;
+    args[argument] = words.take(similar).join(' ');
+    args['message'] = words.skip(similar).join(' ');
   }
 
   Future<FastReply> _propose(

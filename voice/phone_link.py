@@ -97,25 +97,45 @@ def _as_search(words):
     return f"search my phone for {found[1]}"
 
 
-_GOES_ON = re.compile(r"\s*(?:and|also|what about|how about)\b", re.IGNORECASE)
+# What follows "on my phone" in "open WhatsApp on my phone and message Ravi".
+_MORE = re.compile(r"(?:and|then|saying|that says|to say)\b", re.IGNORECASE)
+_IN_MESSAGE = re.compile(r"\b(?:saying|says|say|that|tell)\b", re.IGNORECASE)
+
+# What this laptop cannot do, so nobody has to say "on my phone" for it.
+_ONLY_PHONE = re.compile(
+    r"\s*(?:(?:hey |ok )?jarvis[\s,]+|please\s+|(?:can|could|will) you\s+"
+    r"|i want you to\s+|i want to\s+)*(?:"
+    r"(?:call|dial|ring up)\s+(?!(?:me|it|this|that|him|her|them)\b)\S"
+    r"|make a (?:phone )?call\b"
+    r"|(?:message|text)\s+(?!(?:me|it|this|that|file|editor)\b)\S"
+    r"|send\s+(?:an?\s+)?(?:sms|text|message)\b"
+    r"|(?:turn|switch|put)\b.*\b(?:torch|flash ?light)\b"
+    r"|(?:read|check|show|any)\b.*\b(?:notifications|sms)\b"
+    r"|(?!search\b|google\b).*\bwhats ?app\b)",
+    re.IGNORECASE,
+)
 
 
-def goes_on(command):
-    """Whether this only makes sense after the last command: "and Infosys"."""
+def only_phone(command):
+    """Whether only a phone can do this: calls, messages, the torch."""
 
-    return _GOES_ON.match(command) is not None
+    return _ONLY_PHONE.match(command) is not None
 
 
 def route(command):
-    """Return ("phone" or "laptop", the words without the name of the device)."""
+    """Return ("phone", "laptop" or None, the words without the device's name).
 
-    # Only at the start or the end, so that a message may talk about a phone.
+    None means that the user named no device.
+    """
+
+    # Elsewhere, "on my phone" may be what a message or question is about.
     for place, pattern in (("phone", _PHONE), ("laptop", _LAPTOP)):
         for found in pattern.finditer(command):
             before = command[:found.start()].strip()
             after = command[found.end():].strip(" .!?,")
-            if not before or not after:
-                words = before or after or command
+            goes_on = _MORE.match(after) and not _IN_MESSAGE.search(before)
+            if not before or not after or goes_on:
+                words = f"{before} {after}".strip() or command
                 return place, _as_search(words) if place == "phone" else words
 
     if _ABOUT_PHONE.match(command):
@@ -124,7 +144,7 @@ def route(command):
             flags=re.IGNORECASE,
         )
 
-    return "laptop", command
+    return None, command
 
 
 # --------------------------------------------------
@@ -185,10 +205,22 @@ class Firebase:
         self._project = account["project_id"]
         self._database = database.rstrip("/")
 
+    def _request(self, method, url, **more):
+        """Tries twice: Google closes a connection that was not used for a while.
+
+        The phone takes the same message only once, so a copy does no harm.
+        """
+
+        try:
+            return self._session.request(method, url, timeout=15, **more)
+        except requests.ConnectionError:
+            return self._session.request(method, url, timeout=15, **more)
+
     def push(self, token, text):
         """False when the phone has a new address."""
 
-        response = self._session.post(
+        response = self._request(
+            "POST",
             "https://fcm.googleapis.com/v1/projects/"
             f"{self._project}/messages:send",
             json={"message": {
@@ -196,7 +228,6 @@ class Firebase:
                 "data": {"m": text},
                 "android": {"priority": "HIGH", "ttl": "20s"},
             }},
-            timeout=15,
         )
         if response.status_code == 404:
             return False
@@ -204,14 +235,12 @@ class Firebase:
         return True
 
     def read(self, path):
-        response = self._session.get(
-            f"{self._database}/boxes/{path}.json", timeout=15)
+        response = self._request("GET", f"{self._database}/boxes/{path}.json")
         response.raise_for_status()
         return response.json() or {}
 
     def delete(self, path):
-        self._session.delete(
-            f"{self._database}/boxes/{path}.json", timeout=15)
+        self._request("DELETE", f"{self._database}/boxes/{path}.json")
 
 
 # --------------------------------------------------
@@ -226,15 +255,18 @@ class PhoneLink:
             saved["account"], saved["database"])
         self._last_time = 0
 
-    def run(self, words, speak, hear):
+    def run(self, words, speak, hear, follow_up=False):
         """Has the phone carry out a command and speaks for it.
+
+        follow_up: the last command was for the phone too, so this one may go
+        on from it or answer its question.
 
         hear() listens once. It returns the words and whether they were surely
         the user's voice, or None when the user said nothing.
         """
 
         try:
-            self._run(words, speak, hear)
+            self._run(words, speak, hear, follow_up)
         except PhoneLinkError as error:
             speak(str(error))
         except (requests.RequestException, OSError) as error:
@@ -245,9 +277,9 @@ class PhoneLink:
             print(f"Phone link error: {type(error).__name__}")
             speak("The link to your phone did not work.")
 
-    def _run(self, words, speak, hear):
+    def _run(self, words, speak, hear, follow_up):
         command = secrets.token_hex(12)
-        self._send(command, "command", words=words)
+        self._send(command, "command", words=words, follow_up=follow_up)
 
         try:
             for part in self._parts(command):
@@ -261,7 +293,8 @@ class PhoneLink:
                     speak(text)
                 elif kind == "ask":
                     speak(text)
-                    heard = hear()
+                    # Once more, if the first try was not heard well.
+                    heard = hear() or hear()
                     self._send(command, "answer", words=heard[0] if heard else "")
                 elif kind == "confirm":
                     speak(text)

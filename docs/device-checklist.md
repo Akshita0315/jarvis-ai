@@ -162,6 +162,9 @@ Set it up with [phone-link.md](phone-link.md). Teach the laptop your voice first
 - [ ] "Read my notifications on my phone".
 - [ ] (C) "Check the price of <stock> on Groww on my phone", then "and <another stock>": both prices, and no questions if "Use apps without asking each time" is on.
 - [ ] While the phone works, its notification shows, and Stop there ends everything.
+- [ ] "Check a stock price on Groww on my phone", then only its name when JARVIS asks, then "and Infosys": both prices are spoken.
+- [ ] (C) "Message <contact>", then "hello, this is a test" when JARVIS asks what to say: it reads out exactly that text, for the right contact.
+- [ ] Then "open notepad": it opens on the laptop.
 - [ ] The activity log says "from your laptop".
 - [ ] Unlink on the phone: the laptop gets no answer any more.
 

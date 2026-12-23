@@ -32,6 +32,9 @@ SAMPLE_RATE = 16000
 FRAME_SIZE = 1280
 WAKE_THRESHOLD = 0.5
 
+# Indian English knows Indian names and companies better. The phone uses it too.
+LANGUAGE = "en-IN"
+
 BACKEND_URL = "http://127.0.0.1:8000/chat"
 
 recognizer = sr.Recognizer()
@@ -48,13 +51,29 @@ VOICE_CHECK = None
 # "python -m voice.phone_link pair".
 PHONE = None
 
-# Whether the last command was for the phone, so that "and Infosys" is too.
-LAST_WAS_FOR_PHONE = False
+# Whether the user is talking to the phone. What they say then goes there until
+# they name the laptop, ask for something only it can do, or say "sleep".
+TALKING_TO_PHONE = False
 
 
 # --------------------------------------------------
 # TEXT TO SPEECH
 # --------------------------------------------------
+
+def as_spoken(text):
+    """The text without signs that a voice skips or reads out wrongly."""
+
+    text = re.sub(r"[*#_`]", "", str(text))
+
+    # "₹1,106.00" is said "1,106 rupees".
+    text = re.sub(
+        r"(?:₹|\bRs\.?)\s*(\d[\d,]*(?:\.\d+)?)",
+        lambda found: re.sub(r"\.0+$", "", found[1]) + " rupees",
+        text
+    )
+
+    return re.sub(r"\s+", " ", text).strip()
+
 
 def speak(text):
 
@@ -65,13 +84,7 @@ def speak(text):
 
     try:
 
-        clean_text = re.sub(r"[*#_`]", "", str(text))
-
-        clean_text = re.sub(
-            r"\s+",
-            " ",
-            clean_text
-        ).strip()
+        clean_text = as_spoken(text)
 
         if not clean_text:
             return
@@ -83,7 +96,7 @@ def speak(text):
         subprocess.run(
             [sys.executable, str(speech_script)],
             input=clean_text,
-            text=True,
+            encoding="utf-8",
             check=True
         )
 
@@ -363,7 +376,8 @@ def hear():
         )
 
         command = recognizer.recognize_google(
-            audio_data
+            audio_data,
+            language=LANGUAGE
         )
 
         print(f"You: {command}")
@@ -430,7 +444,7 @@ def hear_for_phone():
     )
 
 
-def run_on_phone(command):
+def run_on_phone(command, follow_up=False):
 
     if PHONE is None:
 
@@ -449,7 +463,9 @@ def run_on_phone(command):
 
     else:
 
-        PHONE.run(command, speak, hear_for_phone)
+        PHONE.run(
+            command, speak, hear_for_phone, follow_up=follow_up
+        )
 
 
 # --------------------------------------------------
@@ -559,6 +575,23 @@ def is_sleep_command(command):
 
     command = normalize_command(command)
 
+    # A plain "pause" is for the music.
+    if command in {"pause jarvis", "jarvis pause"}:
+        return True
+
+    # "I want you to sleep now" means the same as "sleep".
+    command = re.sub(
+        r"^(?:(?:hey |ok )?jarvis[\s,]+|please |you can |you may "
+        r"|(?:can|could|will) you |i want you to |now )+",
+        "",
+        command
+    )
+    command = re.sub(
+        r"(?:[\s,]+(?:jarvis|please|now|for now))+$",
+        "",
+        command
+    )
+
     sleep_commands = {
 
         "sleep",
@@ -581,7 +614,7 @@ def is_sleep_command(command):
 
 def process_command(command):
 
-    global LAST_WAS_FOR_PHONE
+    global TALKING_TO_PHONE
 
     if not command:
         return True
@@ -608,22 +641,22 @@ def process_command(command):
 
         return False
 
-    # "Open WhatsApp on my phone" is for the phone.
-    place, words = phone_link.route(command)
+    # A device that the user names always wins.
+    place, command = phone_link.route(command)
+    was_talking = TALKING_TO_PHONE
 
-    # Naming the laptop changes the words, and always wins.
-    if (
-        LAST_WAS_FOR_PHONE and place == "laptop" and words == command
-        and phone_link.goes_on(command)
-    ):
-        place = "phone"
+    if place is None:
 
-    command = words
-    LAST_WAS_FOR_PHONE = place == "phone"
+        if system_control.is_only_for_here(command):
+            place = "laptop"
+        elif was_talking or (PHONE and phone_link.only_phone(command)):
+            place = "phone"
+
+    TALKING_TO_PHONE = place == "phone"
 
     if place == "phone":
 
-        run_on_phone(command)
+        run_on_phone(command, follow_up=was_talking)
 
         return True
 
@@ -649,6 +682,8 @@ def process_command(command):
 # --------------------------------------------------
 
 def continuous_conversation():
+
+    global TALKING_TO_PHONE
 
     speak(
         "Yes, I'm listening. "
@@ -683,6 +718,8 @@ def continuous_conversation():
             # Return to standby without resetting
             # the current conversation session.
             if is_sleep_command(command):
+
+                TALKING_TO_PHONE = False
 
                 speak(
                     "Going back to standby mode. "

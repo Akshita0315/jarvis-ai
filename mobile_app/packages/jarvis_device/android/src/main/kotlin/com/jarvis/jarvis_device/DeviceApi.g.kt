@@ -287,8 +287,13 @@ data class SmartRequest (
   /** The names of the apps the user allowed. */
   val apps: List<String>,
   val locked: Boolean,
-  /** Heard after a reply, without the wake word. It may be other people talking. */
+  /** Heard after a reply, without the wake word, so it may go on from it. */
   val followUp: Boolean,
+  /**
+   * The laptop has checked the voice. Otherwise a [followUp] may be other
+   * people talking.
+   */
+  val surelyUser: Boolean,
   val problem: String? = null
 )
  {
@@ -299,8 +304,9 @@ data class SmartRequest (
       val apps = pigeonVar_list[2] as List<String>
       val locked = pigeonVar_list[3] as Boolean
       val followUp = pigeonVar_list[4] as Boolean
-      val problem = pigeonVar_list[5] as String?
-      return SmartRequest(words, tools, apps, locked, followUp, problem)
+      val surelyUser = pigeonVar_list[5] as Boolean
+      val problem = pigeonVar_list[6] as String?
+      return SmartRequest(words, tools, apps, locked, followUp, surelyUser, problem)
     }
   }
   fun toList(): List<Any?> {
@@ -310,6 +316,7 @@ data class SmartRequest (
       apps,
       locked,
       followUp,
+      surelyUser,
       problem,
     )
   }
@@ -321,7 +328,7 @@ data class SmartRequest (
       return true
     }
     val other = other as SmartRequest
-    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.followUp, other.followUp) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
+    return DeviceApiPigeonUtils.deepEquals(this.words, other.words) && DeviceApiPigeonUtils.deepEquals(this.tools, other.tools) && DeviceApiPigeonUtils.deepEquals(this.apps, other.apps) && DeviceApiPigeonUtils.deepEquals(this.locked, other.locked) && DeviceApiPigeonUtils.deepEquals(this.followUp, other.followUp) && DeviceApiPigeonUtils.deepEquals(this.surelyUser, other.surelyUser) && DeviceApiPigeonUtils.deepEquals(this.problem, other.problem)
   }
 
   override fun hashCode(): Int {
@@ -331,11 +338,12 @@ data class SmartRequest (
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.apps)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.locked)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.followUp)
+    result = 31 * result + DeviceApiPigeonUtils.deepHash(this.surelyUser)
     result = 31 * result + DeviceApiPigeonUtils.deepHash(this.problem)
     return result
   }
   override fun toString(): String {
-    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, followUp=$followUp, problem=$problem)"
+    return "SmartRequest(words=$words, tools=$tools, apps=$apps, locked=$locked, followUp=$followUp, surelyUser=$surelyUser, problem=$problem)"
   }
 }
 

@@ -2,7 +2,7 @@
 
 With the link, you can tell the laptop "open WhatsApp on my phone", from any network. Without it, both keep working on their own.
 
-**Status:** unit tested on both sides. It has not been tried with a real Firebase project or phone yet.
+**Status:** unit tested on both sides, and in use with a real Firebase project and phone. Sending messages and calling through the link have not been tried yet.
 
 ## How a command travels
 
@@ -32,10 +32,14 @@ Code: `voice/phone_link.py`, and `link/` in the Kotlin plugin. `shared/link_case
 
 | Say to the laptop | What happens |
 |---|---|
-| "... on my phone" (at the start or end) | Runs on the phone |
+| "... on my phone" (at the start or end, or before "and ...") | Runs on the phone |
+| Calls, messages, WhatsApp, the torch | Runs on the phone, without naming it |
 | "search my phone for ...", "is my phone charging" | Runs on the phone. The search covers apps, contacts and pictures by name, not documents |
-| "and Infosys", "what about ..." after a phone command | Runs on the phone too |
-| "... on my laptop", or no device | Runs on the laptop |
+| Anything after a phone command, such as "Tata Motors" when it asked which stock | Runs on the phone too |
+| "... on my laptop", files, folders, Notepad, Paint, File Explorer or VS Code | Runs on the laptop, and the talk stays there |
+| No device, before any phone command | Runs on the laptop |
+
+So name the phone once, then talk normally. "Sleep" ends the talk with the phone; the next command without a device is for the laptop.
 
 The laptop must know your voice first: `python -m voice.speaker_check learn`. It never sends anything to the phone without that.
 

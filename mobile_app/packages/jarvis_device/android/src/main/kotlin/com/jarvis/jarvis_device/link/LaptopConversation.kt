@@ -34,7 +34,9 @@ internal class LaptopConversation(
     /** [message] has been decrypted and is neither old nor a copy. */
     fun receive(message: JSONObject) {
         val id = message.optString("command")
-        if (message.optString("type") == "command") return begin(id, message.optString("words"))
+        if (message.optString("type") == "command") {
+            return begin(id, message.optString("words"), message.optBoolean("follow_up"))
+        }
         if (id != command || session == null) return
         when (message.optString("type")) {
             "read" -> wasRead()
@@ -43,12 +45,12 @@ internal class LaptopConversation(
         }
     }
 
-    private fun begin(id: String, words: String) {
+    private fun begin(id: String, words: String, isFollowUp: Boolean) {
         // The laptop has moved on.
         end()
         command = id
         send("got")
-        val started = engine.beginCommand(Origin.LAPTOP, words)
+        val started = engine.beginCommand(Origin.LAPTOP, words, isFollowUp = isFollowUp)
             ?: return send("reply", "JARVIS is stopped on your phone. Turn it on there, in Safety.")
         session = started
         brain.handle(started, words) { reply, ok ->

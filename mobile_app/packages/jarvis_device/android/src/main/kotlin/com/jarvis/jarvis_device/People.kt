@@ -40,12 +40,18 @@ internal class ContactsAndCalls(
 
     override fun contactsLike(name: String): List<Person> {
         context.require(Manifest.permission.READ_CONTACTS, "contacts")
-        return find(
-            Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(name)),
-            Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.LABEL, Phone.CONTACT_ID,
-            Phone.IS_SUPER_PRIMARY,
-        )
+        return withNumbers(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(name)))
     }
+
+    override fun allContacts(): List<Person> {
+        context.require(Manifest.permission.READ_CONTACTS, "contacts")
+        return withNumbers(Phone.CONTENT_URI)
+    }
+
+    private fun withNumbers(uri: Uri) = find(
+        uri, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.LABEL, Phone.CONTACT_ID,
+        Phone.IS_SUPER_PRIMARY,
+    )
 
     override fun contactWith(number: String): Person? {
         if (!context.has(Manifest.permission.READ_CONTACTS)) return null

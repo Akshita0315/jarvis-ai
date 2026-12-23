@@ -19,6 +19,7 @@ internal class ModelRequest(
     val apps: List<String> = emptyList(),
     val isLocked: Boolean = true,
     val isFollowUp: Boolean = false,
+    val isSurelyUser: Boolean = false,
     val problem: String? = null,
 )
 
@@ -107,6 +108,7 @@ internal class PolicyEngine(
         if (problem != null) return ModelRequest(problem = problem)
         return ModelRequest(
             session!!.words, session.tools, apps.allowed(), isLocked(), session.isFollowUp,
+            isSurelyUser = session.origin == Origin.LAPTOP,
         )
     }
 

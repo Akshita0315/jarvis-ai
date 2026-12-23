@@ -42,6 +42,7 @@ class SmartRequest {
     required this.apps,
     required this.locked,
     required this.followUp,
+    required this.surelyUser,
     this.problem,
   });
 
@@ -52,8 +53,12 @@ class SmartRequest {
   List<String> apps;
   bool locked;
 
-  /// Heard after a reply, without the wake word. It may be other people talking.
+  /// Heard after a reply, without the wake word, so it may go on from it.
   bool followUp;
+
+  /// The laptop has checked the voice. Otherwise a [followUp] may be other
+  /// people talking.
+  bool surelyUser;
   String? problem;
 }
 

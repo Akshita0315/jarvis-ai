@@ -73,7 +73,10 @@ internal class Resolver(
 
     // People
 
-    fun findPeople(name: String): List<Person> = People.bestMatches(name, contacts.contactsLike(name))
+    /** A name that only sounds alike is good enough: the question reads out the real one. */
+    fun findPeople(name: String): List<Person> =
+        People.bestMatches(name, contacts.contactsLike(name))
+            .ifEmpty { People.soundingLike(name, contacts.allContacts()) }
 
     private fun messageRecipient(to: String, session: CommandSession): Person {
         val person = recipient(to, session)
@@ -168,6 +171,46 @@ internal object People {
         return kinds.firstNotNullOfOrNull { fits ->
             contacts.filter { fits(words(it.name)) }.ifEmpty { null }
         }.orEmpty().distinctBy { it.contact to plainNumber(it.number) }
+    }
+
+    /**
+     * The contacts whose name is written almost like [name], because speech
+     * recognition spells names its own way: "Rasgulle" for Rasgulla.
+     */
+    fun soundingLike(name: String, contacts: List<Person>): List<Person> {
+        val wanted = words(name).joinToString("")
+        // Short names differ by a letter and still belong to other people.
+        val most = when (wanted.length) {
+            in 0..4 -> return emptyList()
+            in 5..7 -> 1
+            else -> 2
+        }
+        val close = contacts.mapNotNull { person ->
+            val parts = words(person.name)
+            // Any words next to each other: "Ras Gulla" in "Ras Gulla College".
+            val differences = parts.indices.flatMap { from ->
+                (from + 1..parts.size).map { to -> parts.subList(from, to).joinToString("") }
+            }.filter { it.first() == wanted.first() }.minOfOrNull { differences(wanted, it) }
+            differences?.takeIf { it <= most }?.let { person to it }
+        }
+        val least = close.minOfOrNull { it.second }
+        return close.filter { it.second == least }.map { it.first }
+            .distinctBy { it.contact to plainNumber(it.number) }
+    }
+
+    /** How many letters to change, add or leave out. */
+    private fun differences(one: String, other: String): Int {
+        var row = IntArray(other.length + 1) { it }
+        for (i in one.indices) {
+            val next = IntArray(other.length + 1)
+            next[0] = i + 1
+            for (j in other.indices) {
+                val changed = row[j] + if (one[i] == other[j]) 0 else 1
+                next[j + 1] = minOf(changed, row[j + 1] + 1, next[j] + 1)
+            }
+            row = next
+        }
+        return row[other.length]
     }
 
     /** The number to use, if all of them belong to one contact and one stands out. */

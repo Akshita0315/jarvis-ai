@@ -1034,7 +1034,7 @@
         "properties": {
           "direction": {
             "type": "string",
-            "description": "Which way to move through the content.",
+            "description": "Which way to move through the content. down shows what comes next. For the next reel, short or post always use down, even when the user says scroll up, which is how people describe the finger's movement. Use up only to go back to earlier ones.",
             "enum": [
               "up",
               "down",

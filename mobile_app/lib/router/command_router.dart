@@ -28,8 +28,11 @@ class CommandRouter {
     String text, {
     void Function(String sentence)? onProgress,
   }) async {
+    final tool = _fastPath.toolFor(text);
     // "Search Infosys on Groww" is about the app, not a search on the web.
-    if (_fastPath.isWebSearch(text) && await _smartPath.isForApp(session)) {
+    // And "call me later" may be the message that the model has asked for.
+    if (tool == 'web_search' && await _smartPath.isForApp(session) ||
+        tool != null && await _smartPath.takesAnswer(session)) {
       return _smartPath.run(session, onProgress: onProgress);
     }
     final fast = await _fastPath.run(session, text);
@@ -37,6 +40,7 @@ class CommandRouter {
       // The language model may know who "my sister" is, or what was meant.
       final couldHelp = _modelCouldHelp.contains(fast.code);
       if (!couldHelp || !await _smartPath.isReady) {
+        if (fast.ok) await _smartPath.remember(session, tool, fast.text);
         return (text: fast.text, ok: fast.ok);
       }
     }

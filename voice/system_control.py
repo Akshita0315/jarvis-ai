@@ -51,6 +51,12 @@ APPLICATIONS = {
     "explorer": ["explorer.exe"],
 }
 
+# A phone has no such app, so these are always meant for this computer.
+ONLY_HERE = {
+    "notepad", "paint", "ms paint", "file explorer", "explorer",
+    "vs code", "visual studio code", "vscode",
+}
+
 PENDING_ACTION = None
 
 
@@ -514,6 +520,32 @@ def is_yes(message):
     ]
 
 
+def is_only_for_here(message):
+    """Whether a command makes no sense on a phone: files, folders, Notepad."""
+
+    if PENDING_ACTION is not None and (
+        is_yes(message.strip().lower()) or is_cancel(message.strip().lower())
+    ):
+        return True
+
+    tool, args = match_command(message, RULES) or (None, {})
+
+    if tool == "open_app":
+        return args["name"].lower().strip() in ONLY_HERE
+
+    return tool in {
+        "open_folder", "open_file", "find_files",
+        "create_file", "append_to_file", "delete_file",
+    }
+
+
+def is_cancel(command):
+    return command in [
+        "cancel", "cancel it", "no",
+        "no cancel", "don't do it", "do not do it"
+    ]
+
+
 def handle_local_command(message):
     message = message.strip()
     command = message.lower()
@@ -528,10 +560,7 @@ def handle_local_command(message):
     if is_yes(command):
         return confirm_pending_action()
 
-    if command in [
-        "cancel", "cancel it", "no",
-        "no cancel", "don't do it", "do not do it"
-    ]:
+    if is_cancel(command):
         if PENDING_ACTION is not None:
             return cancel_pending_action()
 

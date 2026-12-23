@@ -57,6 +57,9 @@ internal interface Confirmer {
 internal interface ContactLookup {
     /** Contacts that could be [name]. [People] chooses between them. */
     fun contactsLike(name: String): List<Person>
+
+    /** Everyone with a number, for a name that was heard wrongly. */
+    fun allContacts(): List<Person>
     fun contactWith(number: String): Person?
     fun isEmergencyNumber(number: String): Boolean
 }
