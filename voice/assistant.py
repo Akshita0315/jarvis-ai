@@ -48,6 +48,9 @@ VOICE_CHECK = None
 # "python -m voice.phone_link pair".
 PHONE = None
 
+# Whether the last command was for the phone, so that "and Infosys" is too.
+LAST_WAS_FOR_PHONE = False
+
 
 # --------------------------------------------------
 # TEXT TO SPEECH
@@ -578,6 +581,8 @@ def is_sleep_command(command):
 
 def process_command(command):
 
+    global LAST_WAS_FOR_PHONE
+
     if not command:
         return True
 
@@ -604,7 +609,17 @@ def process_command(command):
         return False
 
     # "Open WhatsApp on my phone" is for the phone.
-    place, command = phone_link.route(command)
+    place, words = phone_link.route(command)
+
+    # Naming the laptop changes the words, and always wins.
+    if (
+        LAST_WAS_FOR_PHONE and place == "laptop" and words == command
+        and phone_link.goes_on(command)
+    ):
+        place = "phone"
+
+    command = words
+    LAST_WAS_FOR_PHONE = place == "phone"
 
     if place == "phone":
 

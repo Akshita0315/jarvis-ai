@@ -72,7 +72,8 @@ class SafetyActivity : Activity() {
         text(
             if (store.usesAppsFreely) {
                 "In those apps, JARVIS opens pages and searches without asking. It still asks " +
-                    "before anything else, and never buys, sells, pays or deletes."
+                    "before anything else, and never buys, sells, pays or deletes. " +
+                    "This also counts for a laptop you linked."
             } else {
                 "In those apps, JARVIS asks before every tap and before it types."
             },

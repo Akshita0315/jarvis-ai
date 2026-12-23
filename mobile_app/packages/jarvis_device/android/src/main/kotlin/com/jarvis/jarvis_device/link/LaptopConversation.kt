@@ -116,7 +116,10 @@ internal class LaptopConversation(
         // An answer comes after the question, even if the news of its reading got lost.
         wasRead()
         if (engine.answerSpoken(asked.id, words, isSurelyUser)) return
-        if (isSurelyUser || !SpokenAnswer.isYes(words, asked.action)) return send("again")
+        if (isSurelyUser || !SpokenAnswer.isYes(words, asked.action)) {
+            // Silence after a plain "yes" would leave the user guessing.
+            return send("again", SpokenAnswer.hint(words, asked.action))
+        }
         // It may be someone else's yes. Whoever holds the unlocked phone can tap instead.
         isOnScreen = true
         engine.askAgain(asked.id)

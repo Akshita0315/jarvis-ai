@@ -177,7 +177,8 @@ internal class PolicyEngine(
 
     /** The user may allow ordinary steps in the chosen apps without a question. */
     private fun tierOf(action: Action, session: CommandSession): Tier {
-        val isFree = store.usesAppsFreely && session.origin == Origin.VOICE &&
+        val isSpoken = session.origin == Origin.VOICE || session.origin == Origin.LAPTOP
+        val isFree = store.usesAppsFreely && isSpoken &&
             ScreenRules.isOrdinary(action, session.words)
         return if (isFree) Tier.REVERSIBLE else session.tierOf(action)
     }

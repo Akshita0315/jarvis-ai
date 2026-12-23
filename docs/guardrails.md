@@ -101,7 +101,7 @@ The user may link **one** laptop, in Safety, with a fingerprint or PIN and a QR 
 - **Whose voice:** the laptop sends a command only if it recognized the user's voice, and nothing at all before it has learned that voice. The phone trusts the laptop on this, so whoever controls the laptop's Windows account could send commands: unlink it if it is lost.
 - **A yes** can be spoken to the laptop. It reads out the person, the number and the whole text; then "yes, send" must come within 15 seconds and match the voice more closely. If the laptop is unsure, it asks once more, and after that only a tap on the unlocked phone counts.
 - **Locked phone:** calls and SMS also work after such a yes. Everything else that needs a yes or shows private things, including WhatsApp, still needs the phone unlocked.
-- **"Use apps without asking each time"** does not apply to commands from the laptop.
+- **"Use apps without asking each time"** also counts for commands from the laptop, if it is on. The phone must be unlocked, and it covers the same ordinary steps as for the phone's own commands, nothing more.
 - **Messages** between the two are encrypted end to end, count once and only for 20 seconds. Anything else that Firebase delivers is dropped unread. A notification shows while the phone works for the laptop, and its Stop button is the kill switch.
 
 ## Rules

@@ -5,6 +5,7 @@ import com.jarvis.jarvis_device.policy.Bench
 import com.jarvis.jarvis_device.policy.Confirmation
 import com.jarvis.jarvis_device.policy.Origin
 import com.jarvis.jarvis_device.policy.PolicyEngine
+import com.jarvis.jarvis_device.policy.ScreenElement
 import com.jarvis.jarvis_device.policy.Status
 import com.jarvis.jarvis_device.voice.Brain
 import org.json.JSONObject
@@ -94,6 +95,8 @@ class LaptopConversationTest {
         answer("yes")
         answer("sounds good")
         assertEquals(listOf("again", "again"), kinds.takeLast(2))
+        assertTrue("yes, send" in sent[sent.size - 2].getString("text"))
+        assertFalse(sent.last().has("text"))
         assertEquals(emptyList<String>(), calls)
         answer("yes, send")
         assertEquals(1, calls.size)
@@ -219,12 +222,41 @@ class LaptopConversationTest {
             command()
         }
         assertEquals(emptyList<String>(), calls)
-        // Using apps without asking is only for commands spoken to the phone.
+        // Using apps without asking does not open an app that was not chosen.
         bench.store.usesAppsFreely = true
         bench.store.allowedApps = emptySet()
         tool = "open_app" to """{"name":"ShopEasy"}"""
         command("open shopeasy")
         assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test fun `apps are used without asking only if the user chose that, and never to change things`() {
+        bench.screen.app = App("Groww", "com.nextbillion.groww")
+        bench.store.allowedApps = setOf("com.nextbillion.groww")
+        answersAtOnce = false
+        for (isFree in listOf(false, true)) {
+            bench.store.usesAppsFreely = isFree
+            for ((label, isOrdinary) in listOf("Infosys Ltd" to true, "Follow" to false)) {
+                bench.screen.elements =
+                    listOf(ScreenElement("button", label, isClickable = true, handle = label))
+                command("price of Infosys on Groww")
+                bench.submit(session, "read_screen")
+                val asked = bench.asked.size
+                bench.submit(session, "tap_element", """{"element_id":"id1"}""")
+                val questions = if (isFree && isOrdinary) 0 else 1
+                assertEquals("$label, $isFree", questions, bench.asked.size - asked)
+                receive("end")
+            }
+        }
+        // Buying is not even offered as a question.
+        bench.screen.elements =
+            listOf(ScreenElement("button", "Buy", isClickable = true, handle = "Buy"))
+        command("buy Infosys on Groww")
+        bench.submit(session, "read_screen")
+        val asked = bench.asked.size
+        val reply = bench.submit(session, "tap_element", """{"element_id":"id1"}""")
+        assertEquals(Status.REFUSED, reply?.status)
+        assertEquals(asked, bench.asked.size)
     }
 
     @Test fun `Jarvis stop works from the laptop, and it cannot turn JARVIS on again`() {

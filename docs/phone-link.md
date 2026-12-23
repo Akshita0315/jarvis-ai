@@ -34,6 +34,7 @@ Code: `voice/phone_link.py`, and `link/` in the Kotlin plugin. `shared/link_case
 |---|---|
 | "... on my phone" (at the start or end) | Runs on the phone |
 | "search my phone for ...", "is my phone charging" | Runs on the phone. The search covers apps, contacts and pictures by name, not documents |
+| "and Infosys", "what about ..." after a phone command | Runs on the phone too |
 | "... on my laptop", or no device | Runs on the laptop |
 
 The laptop must know your voice first: `python -m voice.speaker_check learn`. It never sends anything to the phone without that.

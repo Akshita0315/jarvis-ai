@@ -97,6 +97,15 @@ def _as_search(words):
     return f"search my phone for {found[1]}"
 
 
+_GOES_ON = re.compile(r"\s*(?:and|also|what about|how about)\b", re.IGNORECASE)
+
+
+def goes_on(command):
+    """Whether this only makes sense after the last command: "and Infosys"."""
+
+    return _GOES_ON.match(command) is not None
+
+
 def route(command):
     """Return ("phone" or "laptop", the words without the name of the device)."""
 
@@ -260,6 +269,8 @@ class PhoneLink:
                     self._until = time.monotonic() + CONFIRM
                     self._answer(command, speak, hear)
                 elif kind == "again":
+                    if text:
+                        speak(text)
                     self._answer(command, speak, hear)
         except BaseException:
             # Nothing may go on there that nobody listens to here.
@@ -403,8 +414,10 @@ def show_code(text, done):
     code = segno.make(text, error="l", micro=False)
     window = tkinter.Tk()
     window.title("JARVIS: scan this with your phone")
-    size = max(3, 640 // code.symbol_size()[0])
+    window.geometry("+40+0")
     rows = list(code.matrix_iter(scale=1, border=4))
+    # The title bar and the taskbar need room too, or the code is cut off.
+    size = max(3, (window.winfo_screenheight() - 140) // len(rows))
     canvas = tkinter.Canvas(
         window, width=len(rows) * size, height=len(rows) * size,
         background="white", highlightthickness=0)

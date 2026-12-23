@@ -140,6 +140,15 @@ class PhoneLinkTest(unittest.TestCase):
         times = [message["time"] for message in phone.got]
         self.assertEqual(times, sorted(set(times)))
 
+    def test_a_plain_yes_is_told_what_to_say(self):
+        self.heard = [("yes", True), ("yes, send", True)]
+        phone = self.run_with(
+            {"type": "confirm", "text": "Send it?"},
+            {"type": "again", "text": "Say yes, send."},
+            {"type": "reply", "text": "Sent."})
+        self.assertEqual(self.said, ["Send it?", "Say yes, send.", "Sent."])
+        self.assertEqual(phone.got[-1]["words"], "yes, send")
+
     def test_an_unsure_yes_is_asked_again_and_never_made_sure(self):
         self.heard = [("yes, send", False), ("yes, send", False)]
         phone = self.run_with(
@@ -228,7 +237,7 @@ class AssistantTest(unittest.TestCase):
         self.check = mock.Mock()
         for name, value in (
             ("PHONE", self.phone), ("VOICE_CHECK", self.check),
-            ("speak", self.said.append),
+            ("speak", self.said.append), ("LAST_WAS_FOR_PHONE", False),
             ("handle_local_command", mock.Mock(return_value="local")),
         ):
             patch = mock.patch.object(assistant, name, value)
@@ -242,6 +251,18 @@ class AssistantTest(unittest.TestCase):
         assistant.process_command("open notepad on my laptop")
         assistant.handle_local_command.assert_called_with("open notepad")
         self.assertEqual(self.phone.run.call_count, 1)
+
+    def test_a_follow_up_goes_to_the_same_device(self):
+        assistant.process_command("price of Tata Motors on Groww on my phone")
+        self.assertEqual(self.phone.run.call_args[0][0], "price of Tata Motors on Groww")
+        assistant.process_command("and Infosys")
+        self.assertEqual(self.phone.run.call_args[0][0], "and Infosys")
+        assistant.process_command("and open notepad on my laptop")
+        assistant.process_command("what about Paint")
+        self.assertEqual(self.phone.run.call_count, 2)
+        assistant.process_command("open WhatsApp on my phone")
+        assistant.process_command("open notepad")
+        self.assertEqual(self.phone.run.call_count, 3)
 
     def test_nothing_is_sent_without_a_link_or_a_known_voice(self):
         for name in ("PHONE", "VOICE_CHECK"):
