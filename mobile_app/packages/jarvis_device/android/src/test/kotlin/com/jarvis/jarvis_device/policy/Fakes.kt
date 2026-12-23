@@ -10,6 +10,7 @@ internal class FakeStore : SafetyStore {
     override var limitHistory = ""
     override var usesAppsFreely = false
     override var keepsTalking = true
+    override var knowsVoice = false
 }
 
 internal class FakeLog : ActivityLog {

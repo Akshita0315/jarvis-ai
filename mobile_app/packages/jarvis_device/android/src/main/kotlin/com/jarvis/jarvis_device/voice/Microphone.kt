@@ -13,11 +13,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Hears the wake word and then one sentence. Sound is only ever kept in memory
@@ -25,6 +29,7 @@ import android.util.Log
  */
 internal class Microphone(
     private val context: Context,
+    private val userVoice: UserVoice,
     /** The wake word models do not work on this phone. */
     private val onBroken: () -> Unit,
 ) : Ears {
@@ -52,7 +57,13 @@ internal class Microphone(
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             return onHeard(Heard.Problem("This phone has no offline speech recognition."))
         }
-        sentence = Sentence(beep, onHeard).also { it.start() }
+        val check = try {
+            userVoice.check()
+        } catch (error: Exception) {
+            Log.e("Jarvis", "Could not load the voice check", error)
+            return onHeard(Heard.Problem(CANNOT_CHECK))
+        }
+        sentence = Sentence(beep, check, onHeard).also { it.start() }
     }
 
     override fun close() {
@@ -158,17 +169,45 @@ internal class Microphone(
     /** One use of Android's own recognizer, which stops by itself when it gets quiet. */
     private inner class Sentence(
         private val beep: Boolean,
+        /** Null when anyone may give commands. */
+        private val check: SpeakerCheck?,
         private val onHeard: (Heard) -> Unit,
     ) : RecognitionListener {
         private val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         private val giveUp = Runnable { finish(Heard.Nothing) }
         private var isOpen = true
 
+        /** Our own recording of what the recognizer hears, to check the voice. */
+        private var recording: Recording? = null
+        private var toRecognizer: ParcelFileDescriptor? = null
+        private var fromUs: ParcelFileDescriptor? = null
+
         fun start() {
             focus.take()
+            if (check != null) record()
             recognizer.setRecognitionListener(this)
             recognizer.startListening(request())
             main.postDelayed(giveUp, LONGEST_MS)
+        }
+
+        private fun record() {
+            val (from, to) = ParcelFileDescriptor.createPipe()
+            fromUs = from
+            toRecognizer = to
+            val output = FileOutputStream(to.fileDescriptor)
+            recording = Recording(
+                onFrame = { frame ->
+                    val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    bytes.asShortBuffer().put(frame)
+                    // It may stop reading before we stop recording.
+                    runCatching { output.write(bytes.array()) }
+                },
+                onEnd = { sound ->
+                    // The end of the sound tells the recognizer to finish.
+                    runCatching { to.close() }
+                    if (sound == null) main.post { finish(Heard.Nothing) }
+                },
+            ).also { it.start() }
         }
 
         private fun request() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -177,12 +216,24 @@ internal class Microphone(
             )
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGES[language])
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .apply {
+                val sound = fromUs ?: return@apply
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, sound)
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                putExtra(
+                    RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT,
+                )
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, WakeWord.SAMPLE_RATE)
+            }
 
         fun close() {
             if (!isOpen) return
             isOpen = false
             main.removeCallbacks(giveUp)
+            recording?.close()
             recognizer.destroy()
+            runCatching { toRecognizer?.close() }
+            runCatching { fromUs?.close() }
             focus.giveBack()
         }
 
@@ -195,7 +246,19 @@ internal class Microphone(
         override fun onResults(results: Bundle) {
             val words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()?.trim().orEmpty()
-            finish(if (words.isEmpty()) Heard.Nothing else Heard.Words(words))
+            val check = this.check
+            val sound = recording?.soFar()
+            if (words.isEmpty()) return finish(Heard.Nothing)
+            if (check == null || sound == null) return finish(Heard.Words(words))
+            recording?.close()
+            Thread {
+                val speaker = runCatching { check.check(sound) }
+                main.post {
+                    finish(
+                        speaker.fold({ Heard.Words(words, it) }, { Heard.Problem(CANNOT_CHECK) }),
+                    )
+                }
+            }.start()
         }
 
         override fun onError(error: Int) {
@@ -229,6 +292,8 @@ internal class Microphone(
 
         /** A short beep: now you can speak. */
         override fun onReadyForSpeech(params: Bundle?) {
+            // The recognizer has its own copy. Ours would keep the pipe open without a reader.
+            runCatching { fromUs?.close() }
             if (!beep) return
             val tone = try {
                 ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
@@ -254,5 +319,7 @@ internal class Microphone(
         const val RETRY_MS = 5_000L
         const val LONGEST_MS = 15_000L
         const val BEEP_MS = 100
+        const val CANNOT_CHECK =
+            "I cannot check your voice, so I will not take commands. Open Safety to teach me again."
     }
 }

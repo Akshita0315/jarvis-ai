@@ -211,14 +211,15 @@ internal class PolicyEngine(
     /**
      * What the microphone heard after the question. True once it is settled;
      * unclear words change nothing. While the speaker is playing something, a
-     * yes only counts on screen, because it may not be the user's voice.
+     * yes only counts on screen, because it may not be the user's voice. The
+     * same goes when it is not [surelyUser]. Anyone may say no.
      */
-    fun answerSpoken(id: String, words: String): Boolean {
+    fun answerSpoken(id: String, words: String, surelyUser: Boolean = true): Boolean {
         val question = pending(id) ?: return true
         when {
             STOP.matches(words) -> stop()
             SpokenAnswer.isNo(words) -> answer(id, false)
-            SpokenAnswer.isYes(words, question.action) && !isMediaPlaying() -> answer(id, true)
+            SpokenAnswer.isYes(words, question.action) && surelyUser && !isMediaPlaying() -> answer(id, true)
             else -> return false
         }
         return true

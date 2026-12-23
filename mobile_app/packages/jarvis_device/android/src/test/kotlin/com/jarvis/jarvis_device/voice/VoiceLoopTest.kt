@@ -460,4 +460,55 @@ class VoiceLoopTest {
         hear("turn on the torch")
         assertEquals(emptyList<String>(), bench.phone.calls)
     }
+
+    private fun hear(words: String, speaker: Speaker) = onHeard!!.invoke(Heard.Words(words, speaker))
+
+    @Test fun `another voice is ignored, and an unclear one asked again`() {
+        wake()
+        hear("turn on the torch", Speaker.OTHER)
+        assertTrue(onWakeWord != null)
+        wake()
+        hear("turn on the torch", Speaker.UNSURE)
+        assertTrue(said, "not sure" in said)
+        finishSpeaking()
+        assertEquals(0, commands)
+        hear("turn on the torch", Speaker.USER)
+        assertEquals(listOf("torch true"), bench.phone.calls)
+
+        // In a conversation it is not kept going by others.
+        finishSpeaking()
+        hear("turn it off", Speaker.OTHER)
+        hear("turn it off", Speaker.OTHER)
+        assertTrue(onWakeWord != null)
+        assertEquals(1, commands)
+    }
+
+    @Test fun `a yes needs a sure match or a tap, a no does not`() {
+        askToOpenSite()
+        finishSpeaking()
+        hear("yes, open", Speaker.OTHER)
+        hear("yes, open", Speaker.USER)
+        assertEquals(emptyList<String>(), bench.phone.calls)
+        hear("yes, open", Speaker.SURE)
+        assertEquals(1, bench.phone.calls.size)
+
+        finishSpeaking()
+        assertEndsQuietly()
+        askToOpenSite()
+        finishSpeaking()
+        hear("no", Speaker.OTHER)
+        assertEquals("Okay, cancelled.", said)
+        assertEquals(1, bench.phone.calls.size)
+    }
+
+    @Test fun `someone else cannot fill in what is missing`() {
+        answersAtOnce = false
+        wake()
+        hear("send an sms")
+        val answers = mutableListOf<String?>()
+        loop.askMore(lastSession, "Who to?") { answers += it }
+        finishSpeaking()
+        hear("Ravi", Speaker.OTHER)
+        assertEquals(listOf<String?>(null), answers)
+    }
 }

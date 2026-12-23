@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.jarvis.jarvis_device.policy.LogEntry
+import com.jarvis.jarvis_device.voice.UserVoice
 
 /**
  * The user's own controls. It is native, and the only place a rule can be
@@ -97,6 +98,25 @@ class SafetyActivity : Activity() {
         } else {
             button("Keep the conversation going") {
                 verify { store.keepsTalking = true; showControls() }
+            }
+        }
+
+        text(
+            if (safety.userVoice.isLearned) {
+                "JARVIS only follows your voice. For sending and calling it needs a clear match, " +
+                    "or a tap on the screen."
+            } else {
+                "Anyone near this phone can give commands, because JARVIS does not know your voice."
+            },
+        )
+        if (safety.userVoice.isLearned) {
+            button("Forget my voice") { verify { safety.userVoice.forget(); showControls() } }
+        }
+        button(if (safety.userVoice.isLearned) "Learn my voice again" else "Follow only my voice") {
+            when {
+                !UserVoice.isPossible -> say("This needs Android 13 or newer.")
+                !has(android.Manifest.permission.RECORD_AUDIO) -> say("Allow the microphone first.")
+                else -> verify { startActivity(LearnVoiceActivity.intent(this@SafetyActivity)) }
             }
         }
 

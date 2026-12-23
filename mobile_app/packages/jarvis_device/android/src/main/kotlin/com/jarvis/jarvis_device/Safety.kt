@@ -22,6 +22,7 @@ import com.jarvis.jarvis_device.policy.Resolver
 import com.jarvis.jarvis_device.policy.SafetyStore
 import com.jarvis.jarvis_device.policy.ScreenControl
 import com.jarvis.jarvis_device.voice.ListeningService
+import com.jarvis.jarvis_device.voice.UserVoice
 import com.jarvis.jarvis_device.voice.VoiceLoop
 import com.jarvis.jarvis_device.voice.isPlayingAloud
 
@@ -40,6 +41,8 @@ internal class Safety private constructor(private val context: Context) {
 
     /** The user's own key for the language model, if they added one. */
     val aiKey = SecretStore(context, "nvidia_key")
+
+    val userVoice = UserVoice(context, store)
 
     private val savedMemories = SecretStore(context, "memories")
     val memories = Memories({ savedMemories.value }, { savedMemories.value = it })
@@ -175,6 +178,9 @@ private class PreferencesStore(context: Context) : SafetyStore {
     override var keepsTalking: Boolean
         get() = saved.getBoolean("keeps_talking", true)
         set(value) = save { putBoolean("keeps_talking", value) }
+    override var knowsVoice: Boolean
+        get() = saved.getBoolean("knows_voice", false)
+        set(value) = save { putBoolean("knows_voice", value) }
     override var limitHistory: String
         get() = saved.getString("limit_history", null).orEmpty()
         set(value) = save { putString("limit_history", value) }

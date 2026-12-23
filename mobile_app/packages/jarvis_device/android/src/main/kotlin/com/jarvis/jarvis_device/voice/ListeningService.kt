@@ -30,7 +30,7 @@ class ListeningService : Service() {
     override fun onCreate() {
         super.onCreate()
         safety = Safety.get(this)
-        microphone = Microphone(this) {
+        microphone = Microphone(this, safety.userVoice) {
             safety.setListening(false)
             Toast.makeText(this, "JARVIS cannot listen on this phone", Toast.LENGTH_LONG).show()
         }

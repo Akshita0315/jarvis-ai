@@ -6,7 +6,7 @@ import com.jarvis.jarvis_device.policy.PolicyEngine
 import com.jarvis.jarvis_device.policy.SpokenAnswer
 
 internal sealed interface Heard {
-    data class Words(val text: String) : Heard
+    data class Words(val text: String, val speaker: Speaker = Speaker.SURE) : Heard
     data object Nothing : Heard
 
     /** Listening is not possible now. [message] is written to be spoken. */
@@ -114,7 +114,12 @@ internal class VoiceLoop(
         ears.listen(beep = true) { heard ->
             if (turn == step) {
                 when (heard) {
-                    is Heard.Words -> run(heard.text, mediaWasPlaying, isFollowUp = false)
+                    is Heard.Words -> when (heard.speaker) {
+                        // Others are ignored without a word.
+                        Speaker.OTHER -> waitForWakeWord()
+                        Speaker.UNSURE -> askAgain { listenForCommand(mediaWasPlaying) }
+                        else -> run(heard.text, mediaWasPlaying, isFollowUp = false)
+                    }
                     is Heard.Problem -> sayLast(heard.message)
                     Heard.Nothing -> waitForWakeWord()
                 }
@@ -131,6 +136,11 @@ internal class VoiceLoop(
             if (turn == step) {
                 when (heard) {
                     is Heard.Words -> when {
+                        heard.speaker == Speaker.OTHER -> {
+                            chances--
+                            listenOn(beep = false)
+                        }
+                        heard.speaker == Speaker.UNSURE -> askAgain { listenOn() }
                         GOODBYE.matches(heard.text) -> sayLast("Okay.")
                         // A call has begun meanwhile, so this was for someone else.
                         !mayListenOn() -> waitForWakeWord()
@@ -143,6 +153,15 @@ internal class VoiceLoop(
                     }
                 }
             }
+        }
+    }
+
+    /** The voice was not clearly the user's. */
+    private fun askAgain(listen: () -> Unit) {
+        if (--chances <= 0) return waitForWakeWord()
+        val turn = nextStep()
+        mouth.speak("I am not sure that was you. Please say it again.") {
+            if (turn == step) listen()
         }
     }
 
@@ -243,7 +262,7 @@ internal class VoiceLoop(
         ears.listen(beep = true) { heard ->
             if (turn == step) {
                 nextStep()
-                val words = (heard as? Heard.Words)?.text
+                val words = (heard as? Heard.Words)?.takeIf { it.speaker != Speaker.OTHER }?.text
                 answered(words?.takeIf { engine.heardMore(id, it) })
             }
         }
@@ -276,7 +295,9 @@ internal class VoiceLoop(
             if (turn == step) {
                 nextStep()
                 val settled = when (heard) {
-                    is Heard.Words -> engine.answerSpoken(asked.id, heard.text)
+                    is Heard.Words -> engine.answerSpoken(
+                        asked.id, heard.text, surelyUser = heard.speaker == Speaker.SURE,
+                    )
                     is Heard.Problem -> true
                     Heard.Nothing -> false
                 }

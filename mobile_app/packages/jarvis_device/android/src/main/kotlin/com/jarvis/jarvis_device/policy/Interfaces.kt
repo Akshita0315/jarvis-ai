@@ -15,6 +15,9 @@ internal interface SafetyStore {
     /** Whether JARVIS listens on after a reply, without its name being said again. */
     var keepsTalking: Boolean
 
+    /** Whether JARVIS learned the user's voice, and obeys nobody else. */
+    var knowsVoice: Boolean
+
     /** [ConfirmedActionLimit]'s history, in its own format. */
     var limitHistory: String
 }

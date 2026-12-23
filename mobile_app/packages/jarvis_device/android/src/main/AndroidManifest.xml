@@ -58,6 +58,12 @@
             android:label="JARVIS safety"
             android:launchMode="singleTop"
             android:theme="@style/JarvisSafety"/>
+        <activity
+            android:name=".LearnVoiceActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:exported="false"
+            android:label="JARVIS voice"
+            android:theme="@style/JarvisSafety"/>
         <service
             android:name=".voice.ListeningService"
             android:exported="false"
