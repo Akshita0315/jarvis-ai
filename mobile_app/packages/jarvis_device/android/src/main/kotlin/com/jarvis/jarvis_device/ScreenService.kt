@@ -1,6 +1,7 @@
 package com.jarvis.jarvis_device
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.graphics.Rect
 import android.os.Build
@@ -16,6 +17,8 @@ import com.jarvis.jarvis_device.policy.GlobalKey
 import com.jarvis.jarvis_device.policy.Screen
 import com.jarvis.jarvis_device.policy.ScreenAccess
 import com.jarvis.jarvis_device.policy.ScreenElement
+import com.jarvis.jarvis_device.policy.ScreenNode
+import com.jarvis.jarvis_device.policy.ScreenTree
 import com.jarvis.jarvis_device.policy.ToolError
 
 /**
@@ -51,10 +54,48 @@ internal class AndroidScreen(private val context: Context) : ScreenAccess {
 
     override fun currentApp(): App? = root()?.packageName?.toString()?.let(context::appOf)
 
-    override fun read(): Screen {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    override val canRead
+        get() = ScreenService.current != null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+    override fun requireReading() {
+        service
+        if (!canRead) {
             throw ToolError("old_android", "Reading the screen needs Android 14 or newer.")
         }
+    }
+
+    override fun tree(): ScreenTree? = service.withEveryView {
+        service.clearCache()
+        val root = root() ?: return@withEveryView null
+        val budget = Budget(MOST_NODES)
+        fun node(from: AccessibilityNodeInfo): ScreenNode? {
+            if (budget.nodes-- <= 0 || !from.isVisibleToUser) return null
+            return ScreenNode(
+                describe(from),
+                isList = from.isScrollable || from.collectionInfo != null,
+                children = (0 until from.childCount).mapNotNull { from.getChild(it)?.let(::node) },
+            )
+        }
+        node(root)?.let { ScreenTree(context.appOf(root.packageName.toString()), root.windowId, it) }
+    }
+
+    /** Some apps mark the text inside a row as unimportant, which hides it. */
+    private fun <T> ScreenService.withEveryView(look: () -> T): T {
+        val before = serviceInfo.flags
+        fun use(flags: Int) {
+            serviceInfo = serviceInfo.apply { this.flags = flags }
+        }
+        use(before or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
+        try {
+            return look()
+        } finally {
+            use(before)
+        }
+    }
+
+    override fun read(): Screen {
+        requireReading()
         // Without events, Android does not notice that its copy is out of date.
         service.clearCache()
         val root = root() ?: throw ToolError("no_screen", "I cannot see the screen now.")

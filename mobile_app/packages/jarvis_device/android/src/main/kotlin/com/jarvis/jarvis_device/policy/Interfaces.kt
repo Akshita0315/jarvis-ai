@@ -56,7 +56,9 @@ internal interface ContactAccess : ContactLookup {
     fun call(number: String)
     fun openDialler(number: String)
     fun sendSms(person: Person, message: String)
-    fun openChat(app: App, number: String, message: String)
+
+    /** Opens the WhatsApp chat of [number], with [message] in its text box. */
+    fun openChat(app: App, number: String, message: String?)
 }
 
 internal interface CalendarAccess {

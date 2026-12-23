@@ -10,6 +10,8 @@ internal class ActionRunner(
     private val phone: PhoneControls,
     private val screen: ScreenControl,
     private val notifications: NotificationControl,
+    private val chats: ChatControl,
+    private val memories: Memories,
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
     /** Reports what happened, under the names the app uses to word its reply. */
@@ -17,6 +19,7 @@ internal class ActionRunner(
         action: Action, session: CommandSession, done: (Result<Map<String, Any?>>) -> Unit,
     ) = when (action) {
         is ScreenAction -> screen.run(action, session, done)
+        is ChatAction -> chats.run(action, done)
         else -> done(runCatching { runNow(action, session) })
     }
 
@@ -110,11 +113,6 @@ internal class ActionRunner(
             phone.sendSms(person, action.message)
             mapOf("to" to person.shown)
         }
-        is SendChatMessage -> {
-            val person = checkNotNull(action.person)
-            phone.openChat(checkNotNull(action.app), person.number, action.message)
-            mapOf("to" to person.shown, "next" to "The user has to press Send in WhatsApp.")
-        }
         is ListCalendarEvents -> {
             val events = phone.events(action.from, action.to)
             mapOf(
@@ -146,9 +144,14 @@ internal class ActionRunner(
             phone.share(checkNotNull(action.file))
             mapOf("which" to action.which.name.lowercase())
         }
-        // The backend does these, once it gets this answer.
-        is GetWeather, is SaveMemory, is SearchMemories -> emptyMap()
-        is ScreenAction -> error("Handled in run")
+        is SaveMemory -> {
+            memories.add(action.content)
+            mapOf("saved" to true)
+        }
+        is SearchMemories -> mapOf("memories" to memories.search(action.query))
+        // The app looks it up, once it gets this answer.
+        is GetWeather -> emptyMap()
+        is ScreenAction, is ChatAction -> error("Handled in run")
     }
 
     private fun target(level: Int?, change: Int?, current: () -> Int) =

@@ -107,7 +107,7 @@ internal class ContactsAndCalls(
         )
     }
 
-    override fun openChat(app: App, number: String, message: String) {
+    override fun openChat(app: App, number: String, message: String?) {
         val country = telephony.networkCountryIso.ifEmpty { telephony.simCountryIso }.uppercase()
         val full = PhoneNumberUtils.formatNumberToE164(number, country)
             ?: throw ToolError("bad_number", "That number needs its country code first.")
@@ -116,7 +116,7 @@ internal class ContactsAndCalls(
                 Intent.ACTION_VIEW,
                 Uri.parse("https://api.whatsapp.com/send").buildUpon()
                     .appendQueryParameter("phone", full.removePrefix("+"))
-                    .appendQueryParameter("text", message).build(),
+                    .apply { if (message != null) appendQueryParameter("text", message) }.build(),
             ).setPackage(app.packageName),
         )
     }

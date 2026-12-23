@@ -6,6 +6,15 @@ internal interface ScreenAccess {
     fun currentApp(): App?
     fun read(): Screen
 
+    /** Whether [read] and [tree] can work on this phone now. */
+    val canRead: Boolean
+
+    /** Explains why [canRead] is false. */
+    fun requireReading()
+
+    /** Everything in the window in front. Null when there is none to see. */
+    fun tree(): ScreenTree?
+
     /** Whether Android protects this window. Null when that is not known. */
     fun isSecure(window: Int, done: (Boolean?) -> Unit)
 
@@ -17,6 +26,35 @@ internal interface ScreenAccess {
     fun takeScreenshot(): Boolean
     fun press(key: GlobalKey): Boolean
 }
+
+/** One action that takes several steps. It reports once, and then does nothing more. */
+internal open class ScreenJob(
+    private val isStopped: () -> Boolean, private val done: (Result<Map<String, Any?>>) -> Unit,
+) {
+    private var isOpen = true
+
+    fun finish(result: Result<Map<String, Any?>>) {
+        if (!isOpen) return
+        isOpen = false
+        done(result)
+    }
+
+    fun succeed(data: Map<String, Any?>) = finish(Result.success(data))
+
+    /** Every step after a wait goes through here, so stopping always works. */
+    fun step(block: () -> Unit) {
+        if (!isOpen) return
+        try {
+            if (isStopped()) throw ToolError("stopped", PolicyEngine.STOPPED)
+            block()
+        } catch (error: Exception) {
+            finish(Result.failure(error))
+        }
+    }
+}
+
+internal fun secureScreen() =
+    ToolError("secure_screen", "That screen is protected, so I leave it alone.")
 
 /**
  * Carries out screen actions, and checks everything again right before acting:
@@ -78,29 +116,7 @@ internal class ScreenControl(
 
     private fun didNotWork() = ToolError("did_not_work", "The phone did not accept that.")
 
-    /** One action. It reports once, and does nothing more after that. */
-    private inner class Job(private val done: (Result<Map<String, Any?>>) -> Unit) {
-        private var isOpen = true
-
-        fun finish(result: Result<Map<String, Any?>>) {
-            if (!isOpen) return
-            isOpen = false
-            done(result)
-        }
-
-        fun succeed(data: Map<String, Any?>) = finish(Result.success(data))
-
-        /** Every step after a wait goes through here, so stopping always works. */
-        fun step(block: () -> Unit) {
-            if (!isOpen) return
-            try {
-                if (isStopped()) throw ToolError("stopped", PolicyEngine.STOPPED)
-                block()
-            } catch (error: Exception) {
-                finish(Result.failure(error))
-            }
-        }
-
+    private inner class Job(done: (Result<Map<String, Any?>>) -> Unit) : ScreenJob(isStopped, done) {
         /** Checks the app before reading, and the window before using what was read. */
         fun read(then: (Screen) -> Unit) {
             val app = allowedApp()
@@ -109,7 +125,7 @@ internal class ScreenControl(
             screen.isSecure(seen.window) { secure ->
                 step {
                     if (secure != false) {
-                        throw ToolError("secure_screen", "That screen is protected, so I leave it alone.")
+                        throw secureScreen()
                     }
                     ScreenRules.checkScreen(seen)
                     then(seen)

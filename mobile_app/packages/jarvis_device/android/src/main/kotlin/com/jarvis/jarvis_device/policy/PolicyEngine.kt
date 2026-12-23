@@ -13,7 +13,7 @@ internal class Reply(
 )
 
 /** Either [problem], written to be spoken, or the rest. */
-internal class BackendRequest(
+internal class ClaudeRequest(
     val words: String = "",
     val tools: Set<String> = emptySet(),
     val isLocked: Boolean = true,
@@ -35,7 +35,7 @@ internal class Confirmation(
  * Decides what JARVIS may do. Everything that changes the phone goes through
  * here, whoever proposed it, and any failed check or error means no.
  *
- * There is deliberately no way for Flutter, the backend or a language model to
+ * There is deliberately no way for Flutter or a language model to
  * confirm an action, turn JARVIS back on or loosen a rule: [answer], [resume]
  * and [practise] are only for the native screens, and [answerSpoken] only for
  * the native microphone. Use from the main thread.
@@ -88,10 +88,10 @@ internal class PolicyEngine(
     fun isAlive(sessionId: String) = sessions[sessionId]?.isAlive(uptime()) ?: false
 
     /**
-     * What may be sent to the backend about a command. Its words come from
+     * What may be sent to Claude about a command. Its words come from
      * here, so that a code or password in them never leaves the phone.
      */
-    fun forBackend(sessionId: String): BackendRequest {
+    fun forClaude(sessionId: String): ClaudeRequest {
         val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) }
         val problem = when {
             session == null -> STOPPED.takeIf { store.stopped } ?: "That command has ended."
@@ -99,8 +99,20 @@ internal class PolicyEngine(
             session.mediaWasPlaying -> MEDIA_PLAYING
             else -> null
         }
-        if (problem != null) return BackendRequest(problem = problem)
-        return BackendRequest(session!!.words, session.tools, isLocked())
+        if (problem != null) return ClaudeRequest(problem = problem)
+        return ClaudeRequest(session!!.words, session.tools, isLocked())
+    }
+
+    /**
+     * Adds the user's spoken answer to a question such as "Who to?". False
+     * when the command is over, including when [words] stopped JARVIS.
+     */
+    fun heardMore(sessionId: String, words: String): Boolean {
+        if (STOP.matches(words) || STOP.matches("jarvis $words")) stop()
+        val session = sessions[sessionId]?.takeIf { it.isAlive(uptime()) } ?: return false
+        session.used(uptime())
+        session.heardMore(words)
+        return true
     }
 
     /** Checks a proposed tool call and runs it if every rule allows it. */

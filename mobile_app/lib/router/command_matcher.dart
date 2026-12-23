@@ -5,7 +5,18 @@ import 'package:flutter/services.dart';
 import '../tools/tool_catalog.dart';
 import 'spoken_values.dart';
 
-typedef ToolCall = ({String tool, Map<String, Object?> args});
+/// What a phrase asks for.
+typedef ToolCall = ({
+  String tool,
+  Map<String, Object?> args,
+
+  /// A question for each argument the phrase leaves out.
+  Map<String, String> asks,
+
+  /// The argument holding a name that may go on in the message after it, as in
+  /// "message Asha Rao I'm late". Until it is looked up, it is one word.
+  String? guessed,
+});
 
 /// The fast path: matches phrases against `shared/grammar.json`, offline.
 ///
@@ -48,6 +59,7 @@ class CommandMatcher {
         _rules.add((
           tool: tool,
           args: rule['args'] as Map<String, dynamic>? ?? const {},
+          asks: (rule['ask'] as Map? ?? const {}).cast<String, String>(),
           slots: slots,
           pattern: RegExp(pattern, caseSensitive: false),
         ));
@@ -73,6 +85,7 @@ class CommandMatcher {
         ({
           String tool,
           Map<String, Object?> args,
+          Map<String, String> asks,
           Map<String, _Slot> slots,
           RegExp pattern,
         })
@@ -89,13 +102,15 @@ class CommandMatcher {
       if (found == null) continue;
 
       final args = {...rule.args};
+      String? guessed;
       for (final MapEntry(key: name, value: slot) in rule.slots.entries) {
         final value = slot.parse(found.namedGroup(name)!, now);
         if (value == null) continue rules;
+        if (slot is _NameThenMessage) guessed = slot.name;
         // An alarm fills several arguments at once.
         value is Map<String, Object?> ? args.addAll(value) : args[name] = value;
       }
-      return (tool: rule.tool, args: args);
+      return (tool: rule.tool, args: args, asks: rule.asks, guessed: guessed);
     }
     return null;
   }
@@ -118,6 +133,36 @@ class _Parsed implements _Slot {
   @override
   Object? parse(String text, DateTime now) => _parse(text, now);
 }
+
+/// A name and a message with nothing between them.
+class _NameThenMessage implements _Slot {
+  const _NameThenMessage(this.name);
+
+  /// The argument for the name.
+  final String name;
+
+  @override
+  String get pattern => r'\S+\s+\S.*?';
+
+  @override
+  Object? parse(String text, DateTime now) {
+    final split = text.indexOf(RegExp(r'\s'));
+    return _hasSecondCommand(text)
+        ? null
+        : {
+            name: text.substring(0, split),
+            'message': text.substring(split).trim(),
+          };
+  }
+}
+
+/// Two requests in one sentence need the smart path.
+bool _hasSecondCommand(String text) => RegExp(
+  r'\b(?:and|then) (?:(?:then|also|please) )*(?:call|send|text|message|tell|set|'
+  r'open|turn|play|pause|remind|search|read|reply|create|add|start|navigate|'
+  r'take|show|check|share|mute)\b',
+  caseSensitive: false,
+).hasMatch(text);
 
 /// A fixed list of values, each with the ways to say it.
 class _Choice implements _Slot {
@@ -150,6 +195,13 @@ int? _within(int? value, int min, int max) =>
 
 final _slotTypes = <String, _Slot>{
   'text': _Parsed(r'\S.*?', (text, _) => text),
+  'word': _Parsed(r'\S+?', (text, _) => text),
+  'message': _Parsed(
+    r'\S.*?',
+    (text, _) => _hasSecondCommand(text) ? null : text,
+  ),
+  'to_message': const _NameThenMessage('to'),
+  'from_message': const _NameThenMessage('from'),
   'verbatim': _Parsed(r'\S.*', (text, _) => text),
   'name': _Parsed(
     r'\S.*?',

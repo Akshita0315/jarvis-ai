@@ -276,8 +276,8 @@ data class PolicyResult (
 }
 
 /**
- * What may be sent to the backend about a command: either [problem], written
- * to be spoken, or the rest.
+ * What may be sent to Claude about a command: either [problem], written to be
+ * spoken, or the rest.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -391,12 +391,18 @@ interface JarvisDeviceApi {
    * Send only what this returns, never the words themselves: it holds back
    * codes and passwords.
    */
-  fun forBackend(session: String): SmartRequest
+  fun forClaude(session: String): SmartRequest
   /** Speaks part of a reply to a spoken command that is still arriving. */
   fun say(session: String, sentence: String)
-  /** The connection to the PC as JSON, which is stored encrypted. */
-  fun readConnection(): String?
-  fun saveConnection(connection: String?)
+  /**
+   * Asks the user aloud for something a spoken command left out, and returns
+   * what they said. Null when they did not answer or the command was typed.
+   * The answer cannot confirm anything.
+   */
+  fun ask(session: String, question: String, callback: (Result<String?>) -> Unit)
+  /** The user's own key for Claude, which is stored encrypted. */
+  fun readClaudeKey(): String?
+  fun saveClaudeKey(key: String?)
   fun stopEverything()
   /** Opens the native screen with the kill switch, dry run, apps and log. */
   fun openSafety()
@@ -461,13 +467,13 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forBackend$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.forClaude$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val sessionArg = args[0] as String
             val wrapped: List<Any?> = try {
-              listOf(api.forBackend(sessionArg))
+              listOf(api.forClaude(sessionArg))
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
             }
@@ -497,11 +503,32 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readConnection$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.ask$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as String
+            val questionArg = args[1] as String
+            api.ask(sessionArg, questionArg) { result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(DeviceApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(DeviceApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.readClaudeKey$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
-              listOf(api.readConnection())
+              listOf(api.readClaudeKey())
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)
             }
@@ -512,13 +539,13 @@ interface JarvisDeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveConnection$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.jarvis_device.JarvisDeviceApi.saveClaudeKey$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val connectionArg = args[0] as String?
+            val keyArg = args[0] as String?
             val wrapped: List<Any?> = try {
-              api.saveConnection(connectionArg)
+              api.saveClaudeKey(keyArg)
               listOf(null)
             } catch (exception: Throwable) {
               DeviceApiPigeonUtils.wrapError(exception)

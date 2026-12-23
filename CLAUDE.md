@@ -10,11 +10,11 @@ JARVIS is a personal voice assistant for Windows. It has five parts:
 |---|---|---|
 | Chat backend (FastAPI + MongoDB + an LLM hosted by NVIDIA) | `backend/`, `database/` | Implemented |
 | Desktop voice client (wake word, speech, PC control) | `voice/` | Implemented, Windows only |
-| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (f), plus the native policy engine: offline commands, and others through Claude, typed or after "Hey JARVIS". Unit tested; mostly not tried on a phone yet |
-| Phone API (a second FastAPI app; Claude) | `backend/phone/` | Implemented |
-| Shared tool catalog and phrases | `shared/` | Used by the phone app, the phone API and the Windows client |
+| Android app (Flutter + a Kotlin plugin) | `mobile_app/` | Milestones (a) to (f), plus the native policy engine. Works without the PC: offline commands including WhatsApp, and others through Claude if the user adds a key. Unit tested; mostly not tried on a phone yet |
+| Phone API (a second FastAPI app; Claude) | `backend/phone/` | Implemented, but the app no longer uses it |
+| Shared tool catalog and phrases | `shared/` | Used by the phone app and the Windows client |
 
-The chat backend and voice client are separate processes that talk over HTTP. The Android app talks only to the phone API. The design is in `docs/architecture.md`.
+The chat backend and voice client are separate processes that talk over HTTP. The Android app needs neither; it must keep working without the PC. The design is in `docs/architecture.md`.
 
 ```
 mic -> "Hey JARVIS" (openWakeWord, offline)
@@ -110,13 +110,13 @@ A `mongodb+srv://` hostname is looked up when `database/connection.py` is import
 
 ## Phone API (`backend/phone/`)
 
-A separate app, because `backend/main.py` has no authentication: only this one may be reached from outside the PC.
+**The Android app has not used this since December 2026**; it calls Claude itself. Until it is removed: a separate app, because `backend/main.py` has no authentication: only this one may be reached from outside the PC.
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.phone.app:app --port 8001
 ```
 
-The phone needs `https`. With Tailscale on the PC and the phone, `tailscale serve --bg 8001` provides it at `https://<pc>.<tailnet>.ts.net`. Add a phone with a one-time code, and type both into the app under "PC and Claude":
+The phone needs `https`. With Tailscale on the PC and the phone, `tailscale serve --bg 8001` provides it at `https://<pc>.<tailnet>.ts.net`. Add a phone with a one-time code:
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.phone.devices pair
@@ -169,18 +169,21 @@ Goal: control the phone by voice, built in milestones (a) to (f). Read `docs/arc
 - `packages/jarvis_device/.../policy/`: the engine, in plain Kotlin without Android imports. `Action.kt` is the allowlist with each tier and `Tools.kt` checks the arguments. `PolicyEngine.kt` decides, `Sensitive.kt` finds codes and passwords, and `AppGate.kt` says which apps may open. `Resolver.kt` turns names and ids into the real contact, number or event before the user is asked; it can only look things up.
 - `packages/jarvis_device/.../`: `Safety.kt` builds the one engine, `AndroidPhone.kt` controls the phone (with `People.kt` and `PhoneCalendar.kt`), and `ConfirmActivity.kt` and `SafetyActivity.kt` are the only places a user can say yes or loosen a rule. The activity log never holds the user's own words.
 - Screen control: `ScreenService.kt` is the accessibility service, which must never ask for events. `policy/ScreenActions.kt` holds the rules for what may be read, pressed and filled in, and `policy/ScreenControl.kt` checks them again right before acting.
+- WhatsApp: `policy/ChatControl.kt` opens a chat by phone number, checks title, text and Send button right before pressing, and presses at most once. `ChatRules` in `policy/ChatActions.kt` finds the controls by WhatsApp's internal names (`entry`, `send`, `conversation_contact_name`, `message_text`, `status`, `date`); if sending or reading stops working after a WhatsApp update, look there. `policy/Memories.kt` keeps what the user asked to remember.
 - Notifications: `NotificationService.kt` must never handle Android's events; it only looks when asked. `policy/NotificationActions.kt` holds the rules for what may be read out or answered, and `policy/NotificationControl.kt` checks the app before reading and the notification again before acting. `Pictures.kt` finds and shares the newest photo or screenshot.
 - `packages/jarvis_device/.../voice/`: `VoiceLoop.kt` decides whose turn it is to hear or speak and is tested on the PC. `WakeWord.kt` runs the openWakeWord models in `src/main/assets/wakeword/` (non-commercial licence, see `LICENSE.md` there). `ListeningService.kt` keeps it running, and `Microphone.kt` and `Voice.kt` are the Android parts. Never store, log or send sound or recognized words.
 - `lib/tools/tool_executor.dart`: sends proposals to the engine. It decides nothing.
 - `lib/router/command_matcher.dart` and `spoken_values.dart`: match a phrase offline and turn spoken numbers, times and dates into arguments. An unclear or impossible value means no match, so the phrase is left for the smart path.
-- `lib/router/fast_path.dart`: match, propose, and word the reply. `command_router.dart` uses it first and the smart path otherwise.
-- `lib/smart/`: talks to the phone API. Words sent to the PC must come from `forBackend`, which holds back codes and passwords.
+- `lib/router/fast_path.dart`: match, ask for what is missing, find where a contact's name ends, propose, and word the reply. Asking goes through `VoiceLoop.askMore`; an answer never counts as a yes. `command_router.dart` uses it first and the smart path otherwise.
+- `lib/smart/`: the optional Claude loop. `claude.dart` is the HTTP client (no official Dart SDK exists), `smart_path.dart` the tool loop, `prompt.dart` the system prompt. Words sent to Claude must come from `forClaude`, which holds back codes and passwords. Within a command, never change earlier messages, the system prompt or the tools. Run tool calls only when `stop_reason` is `tool_use`. A new tool that returns other people's text belongs in `_outsideText`.
+- The user types their own API key in the app (`lib/claude_page.dart`); it is stored encrypted by `SecretStore`.
+- `lib/tools/weather.dart`: Open-Meteo, called after the engine allowed `get_weather`.
 - `lib/command_box.dart` runs typed commands, limited to Tier 0 and 1. `lib/voice.dart` answers spoken ones; it runs in `voiceMain`, a second Flutter engine without a screen.
 - `lib/setup_item.dart`: permissions the user must grant, through `permission_handler`.
 
 `shared/tools.json` describes every planned capability (schema, platforms, milestone; `tier` for the phone, `confirm` for Windows). It does not permit anything: a phone tool exists once Kotlin has an `Action` for it, and a test keeps the tiers equal. `shared/` has a `pubspec.yaml` only so Flutter can bundle the JSON.
 
-`shared/grammar.json` holds the offline phrases for the phone and Windows. The first matching rule wins, so **order matters**. There are two matchers, Dart and Python (which has only the slot types Windows needs). `shared/grammar_cases.json` is run by both test suites: add cases there whenever you change a phrase.
+`shared/grammar.json` holds the offline phrases for the phone and Windows. The first matching rule wins, so **order matters**. A rule's `ask` holds questions for missing arguments; the `to_message` slot is a name and a message with nothing between them. There are two matchers, Dart and Python (which has only the slot types Windows needs). `shared/grammar_cases.json` is run by both test suites: add cases there whenever you change a phrase.
 
 To add a phone tool: check its catalog entry, add an `Action` with its tier, parse it in `Tools.kt`, run it in `ActionRunner.kt` through `PhoneControls`, then add a reply in `fast_path.dart` and phrases in `grammar.json` (or a sample in `ToolsTest.kt` if it has none), and tests. Add Tier 2 tools to `Tools.needYes`. Regenerating Pigeon is not needed.
 

@@ -84,8 +84,11 @@ internal class FakePhone : PhoneControls {
     override fun call(number: String) = record("call $number")
     override fun openDialler(number: String) = record("dialler $number")
     override fun sendSms(person: Person, message: String) = record("sms ${person.number} $message")
-    override fun openChat(app: App, number: String, message: String) =
+    var onOpenChat: (String, String?) -> Unit = { _, _ -> }
+    override fun openChat(app: App, number: String, message: String?) {
         record("chat ${app.packageName} $number $message")
+        onOpenChat(number, message)
+    }
     override fun events(from: LocalDate, to: LocalDate) = events
     override fun addEvent(
         title: String, start: LocalDateTime, end: LocalDateTime, location: String?,
@@ -143,6 +146,14 @@ internal class FakeScreen : ScreenAccess {
         return works
     }
 
+    override var canRead = true
+    override fun requireReading() {
+        if (!canRead) throw ToolError("needs_permission", "Turn on screen control.")
+    }
+    var tree: () -> ScreenTree? = { null }
+    var onTap: (ScreenElement) -> Unit = {}
+    override fun tree() = tree.invoke()
+
     override fun currentApp() = app
     override fun read(): Screen {
         reads++
@@ -155,7 +166,8 @@ internal class FakeScreen : ScreenAccess {
 
     /** [ScreenElement.handle] says which element it is, as Android's node does. */
     override fun refresh(element: ScreenElement) = elements.find { it.handle == element.handle }
-    override fun tap(element: ScreenElement) = record("tap ${element.label}")
+    override fun tap(element: ScreenElement) =
+        record("tap ${element.label}").also { if (it) onTap(element) }
     override fun type(element: ScreenElement, text: String) = record("type ${element.label}: $text")
     override fun scroll(direction: Direction) = record("scroll ${direction.name}")
     override fun takeScreenshot() = record("screenshot")
@@ -199,13 +211,22 @@ internal class Bench(
         }
     }
 
+    private var savedMemories: String? = null
+    val memories = Memories({ savedMemories }, { savedMemories = it })
+
     val engine = PolicyEngine(
-        store, log, Resolver(gate(), phone, phone) { locked }, this,
-        ActionRunner(phone, screenControl(), NotificationControl(gate(), notifications)) { NOW }, { locked }, { time }, { time }, { mediaPlaying },
+        store, log, Resolver(gate(), phone, phone, notificationControl()::newestFrom) { locked }, this,
+        ActionRunner(
+            phone, screenControl(), notificationControl(),
+            ChatControl(gate(), phone, screen, { store.stopped }, ::later), memories,
+        ) { NOW },
+        { locked }, { time }, { time }, { mediaPlaying },
         { onStopped() },
     )
 
-    private fun screenControl() = ScreenControl(gate(), screen, { store.stopped }) { delay, step ->
+    private fun screenControl() = ScreenControl(gate(), screen, { store.stopped }, ::later)
+    private fun notificationControl() = NotificationControl(gate(), notifications)
+    private fun later(delay: Long, step: () -> Unit) {
         waiting += time + delay to step
     }
 

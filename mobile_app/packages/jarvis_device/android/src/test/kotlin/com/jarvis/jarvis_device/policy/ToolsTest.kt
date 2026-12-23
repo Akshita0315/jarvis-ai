@@ -81,6 +81,8 @@ class ToolsTest {
             "open_app" to """{"name":"  "}""", "open_settings_panel" to """{"panel":"apps"}""",
             "web_search" to """{"query":"${"a".repeat(501)}"}""",
             "send_sms" to """{"to":"mom"}""",
+            "reply_to_notification" to """{"message":"x"}""",
+            "reply_to_notification" to """{"notification_id":"id1","from":"a","message":"x"}""",
             "global_action" to """{"action":"power_dialog"}""",
             "dismiss_notifications" to """{"notification_ids":[]}""",
             "dismiss_notifications" to """{"notification_ids":"id1"}""",
@@ -101,8 +103,10 @@ class ToolsTest {
         val phone = FakePhone()
         val gate = AppGate(FakeStore(), { listOf() }, { setOf() })
         val screen = ScreenControl(gate, FakeScreen(), { false }) { _, _ -> }
-        val runner =
-            ActionRunner(phone, screen, NotificationControl(gate, FakeNotifications())) { Bench.NOW }
+        val runner = ActionRunner(
+            phone, screen, NotificationControl(gate, FakeNotifications()),
+            ChatControl(gate, phone, FakeScreen(), { false }) { _, _ -> }, Memories({ null }, {}),
+        ) { Bench.NOW }
         val session = CommandSession("", Origin.VOICE, "", 0)
         fun run(tool: String, arguments: String): Map<String, Any?> {
             var result: Result<Map<String, Any?>>? = null
@@ -172,6 +176,9 @@ class ToolsTest {
         assertEquals(setOf("ScreenService.kt", "Safety.kt"), usedIn("AndroidScreen("))
         assertEquals(setOf("ScreenControl.kt", "Safety.kt"), usedIn("ScreenControl("))
         assertEquals(setOf("ActionRunner.kt"), usedIn("screen.run("))
+        assertEquals(setOf("ChatControl.kt", "Safety.kt"), usedIn("ChatControl("))
+        assertEquals(setOf("ActionRunner.kt"), usedIn("chats.run("))
+        assertEquals(setOf("ScreenControl.kt", "ChatControl.kt"), usedIn("screen.tap("))
         assertEquals(setOf("NotificationService.kt", "Safety.kt"), usedIn("AndroidNotifications("))
         assertEquals(setOf("NotificationControl.kt", "Safety.kt"), usedIn("NotificationControl("))
         assertEquals(setOf("ActionRunner.kt"), usedIn("notifications.run("))

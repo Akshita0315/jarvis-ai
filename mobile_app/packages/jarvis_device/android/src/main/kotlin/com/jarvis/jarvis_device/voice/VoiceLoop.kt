@@ -50,6 +50,9 @@ internal class VoiceLoop(
     private var session: String? = null
     private var question: Confirmation? = null
 
+    /** Waits for the user's answer to [askMore]. */
+    private var onAnswer: ((String?) -> Unit)? = null
+
     /** Sentences still to be said, and whether one is being said now. */
     private val sentences = ArrayDeque<String>()
     private var isSpeaking = false
@@ -67,6 +70,7 @@ internal class VoiceLoop(
         session = null
         question = null
         mouth.silence()
+        answered(null)
     }
 
     private fun waitForWakeWord() {
@@ -135,6 +139,35 @@ internal class VoiceLoop(
                 speakNext()
             }
         }
+    }
+
+    /**
+     * Asks for something that is missing in a command, such as who a message
+     * is for. [then] gets the user's words, or null. An answer is never a yes
+     * to anything: it only fills in what is proposed next.
+     */
+    fun askMore(id: String, text: String, then: (String?) -> Unit) {
+        if (!isRunning || session != id || question != null || onAnswer != null) return then(null)
+        onAnswer = then
+        val turn = nextStep()
+        mouth.speak(text) { if (turn == step) listenForMore(id) }
+    }
+
+    private fun listenForMore(id: String) {
+        val turn = nextStep()
+        ears.listen { heard ->
+            if (turn == step) {
+                nextStep()
+                val words = (heard as? Heard.Words)?.text
+                answered(words?.takeIf { engine.heardMore(id, it) })
+            }
+        }
+    }
+
+    private fun answered(words: String?) {
+        val then = onAnswer
+        onAnswer = null
+        then?.invoke(words)
     }
 
     /** Reads [asked] out, calls [onHeard] when it ends, then listens for the answer. */

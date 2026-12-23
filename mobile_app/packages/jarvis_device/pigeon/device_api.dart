@@ -33,8 +33,8 @@ class PolicyResult {
   String dataJson;
 }
 
-/// What may be sent to the backend about a command: either [problem], written
-/// to be spoken, or the rest.
+/// What may be sent to Claude about a command: either [problem], written to be
+/// spoken, or the rest.
 class SmartRequest {
   SmartRequest({
     required this.words,
@@ -64,14 +64,20 @@ abstract class JarvisDeviceApi {
 
   /// Send only what this returns, never the words themselves: it holds back
   /// codes and passwords.
-  SmartRequest forBackend(String session);
+  SmartRequest forClaude(String session);
 
   /// Speaks part of a reply to a spoken command that is still arriving.
   void say(String session, String sentence);
 
-  /// The connection to the PC as JSON, which is stored encrypted.
-  String? readConnection();
-  void saveConnection(String? connection);
+  /// Asks the user aloud for something a spoken command left out, and returns
+  /// what they said. Null when they did not answer or the command was typed.
+  /// The answer cannot confirm anything.
+  @asyncCallback
+  String? ask(String session, String question);
+
+  /// The user's own key for Claude, which is stored encrypted.
+  String? readClaudeKey();
+  void saveClaudeKey(String? key);
 
   void stopEverything();
 

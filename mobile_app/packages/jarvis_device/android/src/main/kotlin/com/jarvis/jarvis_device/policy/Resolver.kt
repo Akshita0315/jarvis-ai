@@ -8,6 +8,8 @@ internal class Resolver(
     private val apps: AppGate,
     private val contacts: ContactLookup,
     private val files: FileLookup,
+    /** The newest notification from someone that takes a reply. */
+    private val messageFrom: (String) -> PhoneNotification?,
     private val isLocked: () -> Boolean,
 ) {
     fun resolve(action: Action, session: CommandSession): Action = when (action) {
@@ -19,6 +21,9 @@ internal class Resolver(
         is SendSms -> action.copy(person = messageRecipient(action.to, session))
         is SendChatMessage -> action.copy(
             app = whatsApp(), person = messageRecipient(action.to, session),
+        )
+        is ReadChat -> action.copy(
+            app = whatsApp(), person = messageRecipient(action.from, session),
         )
         is CreateCalendarEvent -> action.also {
             if (!it.end.isAfter(it.start)) throw badTimes()
@@ -42,7 +47,7 @@ internal class Resolver(
             },
         )
         is ReplyToNotification -> action.copy(
-            target = notification(action.id, session)
+            target = (action.id?.let { notification(it, session) } ?: newestFrom(checkNotNull(action.from)))
                 .also { NotificationRules.checkReply(it.notification, action.message) },
         )
         is DismissNotifications ->
@@ -57,6 +62,9 @@ internal class Resolver(
     private fun notification(id: String, session: CommandSession) =
         session.item<SeenNotification>(id)
             ?: throw ToolError("not_found", "I need to read your notifications again first.")
+
+    private fun newestFrom(name: String) = messageFrom(name)?.let(::SeenNotification)
+        ?: throw ToolError("no_message", "There is no new message from $name to answer.")
 
     private fun whatsApp() = apps.find("WhatsApp").also {
         // Another app could use the name.
@@ -170,6 +178,6 @@ internal object People {
             ?: people.singleOrNull { it.label.equals("mobile", ignoreCase = true) }
     }
 
-    private fun words(text: String) =
+    fun words(text: String) =
         text.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }
 }

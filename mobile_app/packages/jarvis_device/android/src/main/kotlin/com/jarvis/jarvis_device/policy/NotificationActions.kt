@@ -37,15 +37,16 @@ internal sealed interface NotificationAction : Action {
     override val needsUnlock get() = true
 }
 
-/** [app] is filled in by [Resolver] when the user named one. */
+/** [app] is filled in by [Resolver] when the user named one. [from] is a person. */
 internal data class ListNotifications(
-    val name: String?, val app: App? = null,
+    val name: String?, val from: String? = null, val app: App? = null,
 ) : NotificationAction {
     override val tool = "list_notifications"
     override val tier = Tier.READ_ONLY
-    override val description = "Read your ${app?.let { "${it.label} " }.orEmpty()}notifications"
+    override val description = "Read your ${app?.let { "${it.label} " }.orEmpty()}notifications" +
+        from?.let { " from $it" }.orEmpty()
     override val summary = app?.packageName ?: ""
-    override val texts = listOfNotNull(name)
+    override val texts = listOfNotNull(name, from)
     override val readsOutsideText = true
 }
 
@@ -59,16 +60,16 @@ internal data class OpenNotification(
     override val summary = target?.notification?.app?.packageName ?: ""
 }
 
-/** [target] is filled in by [Resolver]. */
+/** Exactly one of [id] and [from] is set. [target] is filled in by [Resolver]. */
 internal data class ReplyToNotification(
-    val id: String, val message: String, val target: SeenNotification? = null,
+    val id: String?, val from: String?, val message: String, val target: SeenNotification? = null,
 ) : NotificationAction {
     override val tool = "reply_to_notification"
     override val tier = Tier.CONFIRM
     override val description = "Reply to ${target?.shown}. The message is: $message"
     override val verb = "send"
     override val summary = target?.notification?.app?.packageName ?: ""
-    override val texts = listOf(message)
+    override val texts = listOfNotNull(message, from)
 }
 
 /** [targets] is filled in by [Resolver]. */
@@ -162,6 +163,18 @@ internal object NotificationRules {
     fun sender(notification: PhoneNotification, showNumber: Boolean = false): String =
         name(notification.title, mentionsCode(notification), showNumber)?.ifEmpty { null }
             ?: notification.app.label
+
+    /** Whether it is from [name], or also holds a message by them unless [titleOnly]. */
+    fun isFrom(notification: PhoneNotification, name: String, titleOnly: Boolean = false): Boolean {
+        val wanted = People.words(name).ifEmpty { return false }
+        // Only names that may be said, or this could be used to guess a code.
+        val names = listOf(sender(notification)) +
+            if (titleOnly) emptyList()
+            else notification.messages.mapNotNull { it.sender?.let { sender -> name(sender, false) } }
+        return names.map(People::words).any { found ->
+            wanted.all { word -> found.any { it.startsWith(word) } }
+        }
+    }
 
     /** What the language model and the reply may contain. */
     fun describe(notification: PhoneNotification, id: String): Map<String, Any?> {

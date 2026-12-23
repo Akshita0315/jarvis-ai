@@ -1,12 +1,11 @@
 import 'package:jarvis_device/jarvis_device.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'claude_page.dart';
 import 'command_box.dart';
-import 'connection_page.dart';
 import 'router/command_router.dart';
 import 'setup_item.dart';
-import 'smart/backend_client.dart';
-import 'smart/connection.dart';
+import 'smart/claude.dart';
 import 'tools/tool_executor.dart';
 
 class HomePage extends StatefulWidget {
@@ -15,7 +14,6 @@ class HomePage extends StatefulWidget {
     required this.device,
     required this.executor,
     required this.router,
-    required this.connections,
     required this.client,
     required this.setup,
   });
@@ -23,8 +21,7 @@ class HomePage extends StatefulWidget {
   final JarvisDeviceApi device;
   final ToolExecutor executor;
   final CommandRouter router;
-  final ConnectionStore connections;
-  final BackendClient client;
+  final ClaudeClient client;
   final List<SetupItem> setup;
 
   @override
@@ -38,7 +35,7 @@ class _HomePageState extends State<HomePage> {
   String? _error;
   bool _stopped = false;
   bool _listening = false;
-  bool _connected = false;
+  bool _hasClaude = false;
 
   @override
   void initState() {
@@ -62,13 +59,13 @@ class _HomePageState extends State<HomePage> {
     final granted = [for (final item in widget.setup) await item.isGranted()];
     await widget.device.appOpened();
     final listening = await widget.device.isListening();
-    final connected = await widget.connections.read() != null;
+    final hasClaude = await widget.device.readClaudeKey() != null;
     if (!mounted) return;
     setState(() {
       _granted = granted;
       _stopped = session == null;
       _listening = listening;
-      _connected = connected;
+      _hasClaude = hasClaude;
       _error = result is ToolFailure ? result.message : null;
       _status = result is ToolSuccess ? result.data : null;
     });
@@ -97,13 +94,11 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openConnection() async {
+  Future<void> _openClaude() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ConnectionPage(
-          connections: widget.connections,
-          client: widget.client,
-        ),
+        builder: (_) =>
+            ClaudePage(device: widget.device, client: widget.client),
       ),
     );
     await _refresh();
@@ -153,14 +148,14 @@ class _HomePageState extends State<HomePage> {
               onChanged: _stopped ? null : _setListening,
             ),
             ListTile(
-              leading: const Icon(Icons.computer),
-              title: const Text('PC and Claude'),
+              leading: const Icon(Icons.auto_awesome),
+              title: const Text('Claude (optional)'),
               subtitle: Text(
-                _connected
-                    ? 'Connected'
-                    : 'Connect to use more than set phrases',
+                _hasClaude
+                    ? 'Understands commands in your own words'
+                    : 'Off. JARVIS works without it',
               ),
-              onTap: _openConnection,
+              onTap: _openClaude,
             ),
             CommandBox(router: widget.router, onDone: _refresh),
             ListTile(title: Text('Phone', style: heading)),

@@ -4,8 +4,7 @@ import 'package:jarvis_mobile/router/command_matcher.dart';
 import 'package:jarvis_mobile/router/command_router.dart';
 import 'package:jarvis_mobile/router/fast_path.dart';
 import 'package:jarvis_mobile/router/reply.dart';
-import 'package:jarvis_mobile/smart/backend_client.dart';
-import 'package:jarvis_mobile/smart/connection.dart';
+import 'package:jarvis_mobile/smart/claude.dart';
 import 'package:jarvis_mobile/smart/smart_path.dart';
 import 'package:jarvis_mobile/tools/tool_catalog.dart';
 import 'package:jarvis_mobile/tools/tool_executor.dart';
@@ -16,23 +15,24 @@ import 'fake_device.dart';
 /// The rules themselves are tested in Kotlin, where they are enforced.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late ToolCatalog catalog;
   late CommandMatcher matcher;
   late FakeDevice device;
   late CommandRouter router;
 
   // Loads the bundled assets, so this also proves the app can find them.
   setUpAll(() async {
-    matcher = await CommandMatcher.load(await ToolCatalog.load());
+    catalog = await ToolCatalog.load();
+    matcher = await CommandMatcher.load(catalog);
   });
 
   setUp(() {
     device = FakeDevice();
     final executor = ToolExecutor(device);
-    final connections = ConnectionStore(device);
     router = CommandRouter(
       executor,
-      FastPath(matcher, executor),
-      SmartPath(device, executor, connections, BackendClient(connections)),
+      FastPath(matcher, executor, device.ask),
+      SmartPath(device, executor, catalog, ClaudeClient()),
     );
   });
 
@@ -67,9 +67,9 @@ void main() {
     expect(device.proposals, isEmpty);
   });
 
-  test('unmatched phrases need the PC', () async {
-    final reply = await router.handle("message mom I'm late");
-    expect(reply, (text: notConnected, ok: false));
+  test('unmatched phrases get examples of what to say', () async {
+    final reply = await router.handle('write a poem');
+    expect(reply, (text: notUnderstood, ok: false));
     expect(device.proposals, isEmpty);
   });
 
@@ -80,7 +80,7 @@ void main() {
       device.data = {'on': true};
       expect(await spoken.handle('heard', 'torch on'), 'Flashlight on.');
       expect(device.proposals.single.$1, 'heard');
-      expect(await spoken.handle('heard', 'write a poem'), notConnected);
+      expect(await spoken.handle('heard', 'write a poem'), notUnderstood);
       // Beginning a session here would turn it into a typed command.
       expect(device.words, isEmpty);
     },
@@ -146,6 +146,48 @@ void main() {
       ),
       ('get_now_playing', {'playing': false}, 'Nothing is playing.'),
       ('dismiss_notifications', {'count': 3}, '3 notifications dismissed.'),
+      ('send_chat_message', {'to': 'Mom', 'sent': true}, 'Sent to Mom.'),
+      (
+        'send_chat_message',
+        {'to': 'Mom', 'sent': false},
+        'It is written in WhatsApp, but not sent. Check who it is for, then '
+            'press send there.',
+      ),
+      (
+        'read_chat',
+        {
+          'with': 'Asha',
+          'messages': [
+            for (var i = 0; i < 4; i++)
+              {'from': 'them', 'kind': 'text', 'text': 'Old'},
+            {'from': 'them', 'kind': 'text', 'text': 'Coming?'},
+            {'from': 'you', 'kind': 'text', 'text': 'Yes'},
+            {'from': 'them', 'kind': 'other'},
+          ],
+        },
+        'The last messages with Asha. Asha: Old. Asha: Old. Asha: Coming? '
+            'You: Yes. Asha: something other than text.',
+      ),
+      ('save_memory', {'saved': true}, 'Okay, I will remember that.'),
+      (
+        'search_memories',
+        {
+          'memories': ['I like tea'],
+        },
+        'You told me: I like tea.',
+      ),
+      (
+        'get_weather',
+        {
+          'place': 'Agra, India',
+          'now': {'celsius': 17.6, 'sky': 'clear'},
+          'days': [
+            {'sky': 'fog', 'low': 8.2, 'high': 20.0, 'rain_percent': 5},
+          ],
+        },
+        'In Agra, India it is 18 degrees, clear. Today fog, 8 to 20 degrees, '
+            'with a 5 percent chance of rain.',
+      ),
     ]) {
       expect(describe(tool, data), reply);
     }

@@ -11,12 +11,14 @@ class ToolSpec {
       description = json['description'] as String,
       platforms = {...(json['platforms'] as List).cast<String>()},
       offline = json['offline'] as bool,
+      inputSchema = json['input_schema'] as Map<String, dynamic>,
       _schema = JsonSchema.create(json['input_schema'] as Map<String, dynamic>);
 
   final String name;
   final String description;
   final Set<String> platforms;
   final bool offline;
+  final Map<String, dynamic> inputSchema;
   final JsonSchema _schema;
 
   /// Problems with [args]; empty when they are valid.

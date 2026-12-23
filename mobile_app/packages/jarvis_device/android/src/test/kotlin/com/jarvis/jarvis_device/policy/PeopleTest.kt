@@ -50,6 +50,7 @@ class PeopleTest {
         assertFalse("Rao" in call("Asha")?.message.orEmpty())
         for ((tool, arguments) in listOf(
             "find_contact" to """{"name":"Asha"}""", "search_memories" to """{"query":"x"}""",
+            "read_chat" to """{"from":"mom"}""",
             "list_calendar_events" to """{"start":"2026-12-22","end":"2026-12-22"}""",
         )) assertEquals(tool, "locked", bench.command(tool, arguments)?.code)
     }
@@ -107,23 +108,6 @@ class PeopleTest {
             val reply = bench.command(tool, """{"to":"mom","message":"the OTP is 482913"}""")
             assertEquals(tool, "sensitive", reply?.code)
         }
-    }
-
-    @Test fun `WhatsApp needs to be ticked and is only ever the real one`() {
-        val arguments = """{"to":"mom","message":"hi"}"""
-        assertNull(bench.command("send_chat_message", arguments))
-        assertEquals(
-            "Write to Mom, Mobile, +919876543210 in WhatsApp. The message is: hi",
-            bench.asked.single().action.description,
-        )
-        bench.yes()
-        assertEquals(listOf("chat com.whatsapp +919876543210 hi"), phone.calls)
-
-        bench.installed = listOf(App("WhatsApp", "com.example.fake"))
-        bench.store.allowedApps = setOf("com.example.fake")
-        assertEquals("app_not_found", bench.command("send_chat_message", arguments)?.code)
-        bench.installed = listOf(App("WhatsApp", "com.whatsapp"))
-        assertEquals("app_not_allowed", bench.command("send_chat_message", arguments)?.code)
     }
 
     // Calendar
@@ -187,7 +171,7 @@ class PeopleTest {
         assertEquals(emptyList<String>(), phone.calls)
     }
 
-    // The backend
+    // Memories and Claude
 
     @Test fun `memories are kept only after a yes`() {
         assertNull(bench.command("save_memory", """{"content":"I like tea"}"""))
@@ -199,22 +183,22 @@ class PeopleTest {
 
     @Test fun `codes and passwords never leave the phone`() {
         for (words in listOf("my password is hunter2", "tell Asha the OTP is 482913")) {
-            val request = bench.engine.forBackend(bench.engine.beginCommand(Origin.VOICE, words)!!)
+            val request = bench.engine.forClaude(bench.engine.beginCommand(Origin.VOICE, words)!!)
             assertTrue(words, request.problem != null && request.words.isEmpty())
         }
     }
 
-    @Test fun `the backend is offered only what this command may use`() {
+    @Test fun `Claude is offered only what this command may use`() {
         fun offered(origin: Origin) =
-            bench.engine.forBackend(bench.engine.beginCommand(origin, "hello")!!)
+            bench.engine.forClaude(bench.engine.beginCommand(origin, "hello")!!)
         assertEquals(Tools.names, offered(Origin.VOICE).tools)
         assertEquals("hello", offered(Origin.VOICE).words)
         assertTrue(offered(Origin.APP).tools.none { it in Tools.needYes })
 
         val session = bench.engine.beginCommand(Origin.VOICE, "hello", mediaWasPlaying = true)!!
-        assertTrue(bench.engine.forBackend(session).problem != null)
+        assertTrue(bench.engine.forClaude(session).problem != null)
         bench.engine.stop()
-        assertTrue(bench.engine.forBackend(session).problem != null)
+        assertTrue(bench.engine.forClaude(session).problem != null)
     }
 
     @Test fun `a command stays alive while it is used, but not forever`() {

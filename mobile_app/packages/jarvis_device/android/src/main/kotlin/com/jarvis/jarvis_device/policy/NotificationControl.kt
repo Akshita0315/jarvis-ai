@@ -29,7 +29,7 @@ internal class NotificationControl(
     private val access: NotificationAccess,
 ) {
     fun run(action: NotificationAction, session: CommandSession): Map<String, Any?> = when (action) {
-        is ListNotifications -> list(action.app, session)
+        is ListNotifications -> list(action.app, action.from, session)
         is OpenNotification -> {
             val notification = unchanged(checkNotNull(action.target))
             access.open(notification)
@@ -51,19 +51,27 @@ internal class NotificationControl(
         GetNowPlaying -> nowPlaying()
     }
 
-    private fun list(app: App?, session: CommandSession): Map<String, Any?> {
+    /** The newest one from [name] that takes a reply. Looks only in allowed apps. */
+    fun newestFrom(name: String): PhoneNotification? = access.posted().asSequence()
+        .filter { apps.isAllowed(it.app) }.mapNotNull { access.read(it.key) }
+        .find {
+            NotificationRules.canReply(it) && NotificationRules.isFrom(it, name, titleOnly = true)
+        }
+
+    private fun list(app: App?, from: String?, session: CommandSession): Map<String, Any?> {
         val posted = access.posted().filter { app == null || it.app.packageName == app.packageName }
         val allowed = posted.map { it.app }.distinct().filter(apps::isAllowed).toSet()
         val read = posted.filter { it.app in allowed }.mapNotNull { access.read(it.key) }
-        val shown = read.filter {
+        val readable = read.filter {
             NotificationRules.kind(it) != NotificationRules.Kind.AUTOMATED
         }
+        val shown = readable.filter { from == null || NotificationRules.isFrom(it, from) }
         return mapOf(
             "notifications" to shown.take(MOST).map {
                 NotificationRules.describe(it, session.remember(SeenNotification(it)))
             },
             "more" to (shown.size - MOST).coerceAtLeast(0),
-            "not_read" to posted.count { it.app !in allowed } + read.size - shown.size,
+            "not_read" to posted.count { it.app !in allowed } + read.size - readable.size,
         )
     }
 

@@ -32,7 +32,7 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
   ),
   SetupItem.permission(
     'Display over other apps',
-    'Show JARVIS while you use another app',
+    'Ask you before sending or calling while another app is open',
     Permission.systemAlertWindow,
   ),
   SetupItem.permission(
@@ -42,7 +42,7 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
   ),
   SetupItem.permission(
     'Contacts',
-    'Find who to call or message. The PC only gets names, never numbers',
+    'Find who to call or message',
     Permission.contacts,
   ),
   SetupItem.permission(
@@ -73,13 +73,13 @@ List<SetupItem> setupItems(JarvisDeviceApi device) => [
   ),
   SetupItem(
     'Screen control',
-    'Read and use the screen, in apps you chose in Safety',
+    'Send and read WhatsApp messages, and use apps you chose in Safety',
     () => device.hasAccess(SpecialAccess.screen),
     () => device.openAccessSettings(SpecialAccess.screen),
   ),
   SetupItem(
     'Notification access',
-    'Read notifications of apps you chose in Safety, and see what is playing',
+    'Read and answer new messages from apps you chose in Safety',
     () => device.hasAccess(SpecialAccess.notifications),
     () => device.openAccessSettings(SpecialAccess.notifications),
   ),

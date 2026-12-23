@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:jarvis_device/jarvis_device.dart';
 
+import 'weather.dart';
+
 sealed class ToolResult {
   const ToolResult();
 }
@@ -28,9 +30,10 @@ class ToolFailure extends ToolResult {
 /// The engine decides whether anything runs: it checks the arguments, asks the
 /// user and keeps the log. Nothing here can approve an action.
 class ToolExecutor {
-  ToolExecutor(this._device);
+  ToolExecutor(this._device, {this._weather = getWeather});
 
   final JarvisDeviceApi _device;
+  final Future<Map<String, Object?>> Function(String place) _weather;
 
   /// Starts a command and returns its session, or null when JARVIS is stopped.
   ///
@@ -44,6 +47,13 @@ class ToolExecutor {
   ) async {
     final result = await _device.submit(session, tool, jsonEncode(args));
     final message = result.message ?? 'That did not work.';
+    if (tool == 'get_weather' && result.status == PolicyStatus.done) {
+      try {
+        return ToolSuccess(await _weather(args['place']! as String));
+      } catch (_) {
+        return const ToolFailure('no_weather', 'I could not get the weather.');
+      }
+    }
     return switch (result.status) {
       PolicyStatus.done => ToolSuccess(
         jsonDecode(result.dataJson) as Map<String, Object?>,

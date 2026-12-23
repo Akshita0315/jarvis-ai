@@ -10,11 +10,21 @@ internal enum class Origin { VOICE, APP, SAFETY_SCREEN }
 internal class CommandSession(
     val id: String,
     val origin: Origin,
-    val words: String,
+    words: String,
     private val startedAt: Long,
     /** Something was playing on the speaker, so it may be what gave the command. */
     val mediaWasPlaying: Boolean = false,
 ) {
+    /** Everything the user said for this command. */
+    var words = words
+        private set
+
+    /** The user's answer to a question about this command. */
+    fun heardMore(answer: String) {
+        // The bar keeps two numbers from running together.
+        words = "$words | $answer"
+    }
+
     /** Set once this command has read text from outside, which may be hostile. */
     var hasReadOutsideText = false
 

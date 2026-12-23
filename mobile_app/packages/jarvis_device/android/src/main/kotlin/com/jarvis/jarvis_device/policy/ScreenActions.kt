@@ -105,10 +105,13 @@ internal data class GlobalAction(val key: GlobalKey) : ScreenAction {
 internal object ScreenRules {
     /** Screens about money or a PIN are left alone as a whole. */
     fun checkScreen(screen: Screen) {
-        if (screen.elements.any { PRIVATE.containsMatchIn(it.label + " " + it.value) }) {
+        if (screen.elements.any { isPrivate(it.label + " " + it.value) }) {
             throw ToolError("private_screen", "That screen is about payments or a PIN, so I leave it alone.")
         }
     }
+
+    /** Whether [text] is about cards, bank accounts or a PIN. */
+    fun isPrivate(text: String) = PRIVATE.containsMatchIn(text)
 
     /** Hides codes and passwords in any text of [screen]. */
     private fun cleaner(screen: Screen): (String) -> String {

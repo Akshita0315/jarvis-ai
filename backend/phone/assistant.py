@@ -20,7 +20,9 @@ from fastapi.concurrency import run_in_threadpool
 from jsonschema import Draft202012Validator
 
 from backend.phone.weather import get_weather
-from backend.store import remember, save_conversation, search_memories
+from backend.store import (
+    get_memories, remember, save_conversation, search_memories,
+)
 
 MODEL = "claude-opus-5-6"
 MAX_TOKENS = 8000
@@ -44,7 +46,7 @@ CATALOG = {
 # Results that hold text written by other people.
 OUTSIDE_TEXT = {
     "find_contact", "list_calendar_events", "read_screen",
-    "list_notifications", "get_now_playing",
+    "list_notifications", "get_now_playing", "read_chat",
 }
 
 # Commands that used only these are saved in full. Anything else could contain
@@ -196,7 +198,12 @@ async def run_backend_tool(name, arguments):
         return {"saved": True}
 
     if name == "search_memories":
-        found = await run_in_threadpool(search_memories, arguments["query"])
+        if "query" in arguments:
+            found = await run_in_threadpool(
+                search_memories, arguments["query"],
+            )
+        else:
+            found = await run_in_threadpool(get_memories, limit=20)
         return {"memories": found}
 
     if name == "get_weather":

@@ -14,12 +14,15 @@ import com.jarvis.jarvis_device.policy.Panel
 import com.jarvis.jarvis_device.policy.ToolError
 import java.util.Calendar
 
-/** Android silently drops screens opened from the background without this permission. */
+/**
+ * Android silently drops screens opened from the background, unless the app may
+ * draw over others or has screen control.
+ */
 internal fun Context.requireCanShow() {
     val process = ActivityManager.RunningAppProcessInfo()
     ActivityManager.getMyMemoryState(process)
     val isInFront = process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-    if (!isInFront && !Settings.canDrawOverlays(this)) {
+    if (!isInFront && ScreenService.current == null && !Settings.canDrawOverlays(this)) {
         throw ToolError(
             "needs_permission", "Allow JARVIS to display over other apps first, in JARVIS setup.",
         )

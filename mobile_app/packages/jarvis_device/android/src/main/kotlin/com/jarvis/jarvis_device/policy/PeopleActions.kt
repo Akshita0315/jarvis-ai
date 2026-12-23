@@ -43,7 +43,7 @@ internal data object GetTime : Action {
     override val summary = ""
 }
 
-/** The backend looks it up, so the name of the place leaves the phone. */
+/** The app looks it up, so the name of the place leaves the phone. */
 internal data class GetWeather(val place: String) : Action {
     override val tool = "get_weather"
     override val tier = Tier.READ_ONLY
@@ -88,21 +88,6 @@ internal data class SendSms(
     override val texts = listOf(message)
 }
 
-/** Android gives apps no way to send in WhatsApp, so the user presses Send. */
-internal data class SendChatMessage(
-    val to: String, val message: String, val person: Person? = null, val app: App? = null,
-) : Action {
-    override val tool = "send_chat_message"
-    override val tier = Tier.CONFIRM
-    override val description =
-        "Write to ${person?.describe()} in ${app?.label}. The message is: $message"
-    override val spoken get() =
-        "Write to ${person?.spoken} in ${app?.label}. The message is: $message"
-    override val verb = "write"
-    override val summary = app?.packageName ?: ""
-    override val texts = listOf(message)
-}
-
 internal data class ListCalendarEvents(val from: LocalDate, val to: LocalDate) : Action {
     override val tool = "list_calendar_events"
     override val tier = Tier.READ_ONLY
@@ -140,7 +125,6 @@ internal data class UpdateCalendarEvent(
     override val texts = listOfNotNull(title, location)
 }
 
-/** Kept by the backend, which saves it only after this was confirmed. */
 internal data class SaveMemory(val content: String) : Action {
     override val tool = "save_memory"
     override val tier = Tier.CONFIRM
@@ -150,12 +134,13 @@ internal data class SaveMemory(val content: String) : Action {
     override val texts = listOf(content)
 }
 
-internal data class SearchMemories(val query: String) : Action {
+/** Without [query], the newest. */
+internal data class SearchMemories(val query: String?) : Action {
     override val tool = "search_memories"
     override val tier = Tier.READ_ONLY
     override val description = "Look through what you asked JARVIS to remember"
     override val summary = ""
-    override val texts = listOf(query)
+    override val texts = listOfNotNull(query)
     override val needsUnlock = true
 }
 

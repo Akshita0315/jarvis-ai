@@ -11,9 +11,18 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   String? message;
   String? code;
 
-  /// Why the words of a command may not be sent to the PC.
+  /// Why the words of a command may not be sent to Claude.
   String? problem;
-  String? connection;
+  String? claudeKey;
+  var locked = false;
+  List<String> tools = ['get_device_status', 'send_sms'];
+
+  /// Answers to the questions JARVIS asks, in order.
+  final answers = <String?>[];
+  final questions = <String>[];
+
+  /// Tools that fail, with their codes.
+  final failures = <String, String>{};
   final spoken = <String>[];
   Map<String, Object?> data = {};
   var stopped = false;
@@ -40,6 +49,14 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   ) async {
     final args = jsonDecode(argumentsJson) as Map<String, Object?>;
     proposals.add((session, tool, args));
+    if (failures[tool] case final code?) {
+      return PolicyResult(
+        status: PolicyStatus.refused,
+        code: code,
+        message: 'No: $code.',
+        dataJson: '{}',
+      );
+    }
     return PolicyResult(
       status: status,
       code: status == PolicyStatus.done ? null : code ?? 'code',
@@ -49,20 +66,25 @@ class FakeDevice extends Fake implements JarvisDeviceApi {
   }
 
   @override
-  Future<SmartRequest> forBackend(String session) async => SmartRequest(
+  Future<SmartRequest> forClaude(String session) async => SmartRequest(
     words: words.lastOrNull ?? 'heard',
-    tools: ['send_sms'],
-    locked: false,
+    tools: tools,
+    locked: locked,
     problem: problem,
   );
   @override
   Future<void> say(String session, String sentence) async =>
       spoken.add(sentence);
   @override
-  Future<String?> readConnection() async => connection;
+  Future<String?> ask(String session, String question) async {
+    questions.add(question);
+    return answers.isEmpty ? null : answers.removeAt(0);
+  }
+
   @override
-  Future<void> saveConnection(String? connection) async =>
-      this.connection = connection;
+  Future<String?> readClaudeKey() async => claudeKey;
+  @override
+  Future<void> saveClaudeKey(String? key) async => claudeKey = key;
   @override
   Future<void> stopEverything() async => stopped = true;
   @override

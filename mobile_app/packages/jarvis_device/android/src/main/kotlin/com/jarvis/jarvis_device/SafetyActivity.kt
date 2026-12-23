@@ -72,6 +72,9 @@ class SafetyActivity : Activity() {
             safety.engine.practise { say(it.message ?: "You confirmed. Nothing was sent.") }
         }
 
+        text("What you asked JARVIS to remember is kept on this phone only.")
+        button("Memories") { showMemories() }
+
         text("Every action is listed on this phone only, without your messages or searches.")
         button("Activity log") { showLog() }
     }
@@ -104,6 +107,18 @@ class SafetyActivity : Activity() {
             )
         }
         showDialog("Apps JARVIS may use", list)
+    }
+
+    private fun showMemories() {
+        val list = TextView(this).apply {
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            text = safety.memories.all.joinToString("\n\n").ifEmpty { "Nothing yet." }
+        }
+        verify {
+            showDialog("Memories", list) {
+                setNeutralButton("Clear") { _, _ -> safety.memories.clear(); say("Memories cleared.") }
+            }
+        }
     }
 
     private fun showLog() {

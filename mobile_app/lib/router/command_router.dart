@@ -31,7 +31,7 @@ class CommandRouter {
     if (fast != null) {
       // Claude may know who "my sister" is, or what was meant.
       final couldHelp = _claudeCouldHelp.contains(fast.code);
-      if (!couldHelp || !await _smartPath.isConnected) {
+      if (!couldHelp || !await _smartPath.isReady) {
         return (text: fast.text, ok: fast.ok);
       }
     }

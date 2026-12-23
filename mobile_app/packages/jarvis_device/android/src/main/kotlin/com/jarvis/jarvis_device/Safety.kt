@@ -14,6 +14,8 @@ import android.os.Looper
 import android.os.SystemClock
 import com.jarvis.jarvis_device.policy.ActionRunner
 import com.jarvis.jarvis_device.policy.AppGate
+import com.jarvis.jarvis_device.policy.ChatControl
+import com.jarvis.jarvis_device.policy.Memories
 import com.jarvis.jarvis_device.policy.NotificationControl
 import com.jarvis.jarvis_device.policy.PolicyEngine
 import com.jarvis.jarvis_device.policy.Resolver
@@ -36,19 +38,25 @@ internal class Safety private constructor(private val context: Context) {
     private val isLocked: () -> Boolean =
         context.getSystemService(KeyguardManager::class.java)::isKeyguardLocked
 
-    /** Address and token of the user's PC. */
-    val connection = SecretStore(context, "connection")
+    /** The user's own key for Claude, if they added one. */
+    val claudeKey = SecretStore(context, "claude_key")
+
+    private val savedMemories = SecretStore(context, "memories")
+    val memories = Memories({ savedMemories.value }, { savedMemories.value = it })
+
+    private val screen = AndroidScreen(context)
+    private val notifications = NotificationControl(apps, AndroidNotifications(context))
 
     val engine = PolicyEngine(
         store, log,
-        resolver = Resolver(apps, phone, phone, isLocked),
+        resolver = Resolver(apps, phone, phone, notifications::newestFrom, isLocked),
         confirmer = ScreenConfirmer(context),
         runner = ActionRunner(
             phone,
-            ScreenControl(apps, AndroidScreen(context), { store.stopped }) { delay, step ->
-                Handler(Looper.getMainLooper()).postDelayed(step, delay)
-            },
-            NotificationControl(apps, AndroidNotifications(context)),
+            ScreenControl(apps, screen, { store.stopped }, ::later),
+            notifications,
+            ChatControl(apps, phone, screen, { store.stopped }, ::later),
+            memories,
         ),
         isLocked = isLocked,
         uptime = SystemClock::elapsedRealtime,
@@ -59,6 +67,10 @@ internal class Safety private constructor(private val context: Context) {
 
     /** Set while the microphone is on. */
     var voice: VoiceLoop? = null
+
+    private fun later(delay: Long, step: () -> Unit) {
+        Handler(Looper.getMainLooper()).postDelayed(step, delay)
+    }
 
     private fun stoppedChanged() {
         if (store.stopped) {

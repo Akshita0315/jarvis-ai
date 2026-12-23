@@ -1,6 +1,7 @@
 package com.jarvis.jarvis_device.voice
 
 import com.jarvis.jarvis_device.policy.Bench
+import com.jarvis.jarvis_device.policy.SendSms
 import com.jarvis.jarvis_device.policy.Status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -231,6 +232,44 @@ class VoiceLoopTest {
         assertFalse(isListening)
         finishSpeaking()
         assertTrue(onWakeWord != null)
+    }
+
+    @Test fun `something missing is asked for once and joins the command`() {
+        answersAtOnce = false
+        wake()
+        hear("send an sms")
+        val answers = mutableListOf<String?>()
+        loop.askMore("another command", "Who to?") { answers += it }
+        assertEquals(listOf<String?>(null), answers)
+
+        loop.askMore(lastSession, "Who to?") { answers += it }
+        assertEquals("Who to?", said)
+        assertFalse(isListening)
+        finishSpeaking()
+        hear("98111 11111")
+        assertEquals("98111 11111", answers.last())
+        assertFalse(isListening)
+        // A number may only be used because the user said it.
+        bench.submit(lastSession, "send_sms", """{"to":"9811111111","message":"hi"}""")
+        assertEquals("Asha Rao", (bench.asked.single().action as SendSms).person?.name)
+    }
+
+    @Test fun `silence or stop is no answer to a question`() {
+        answersAtOnce = false
+        wake()
+        hear("send an sms")
+        val answers = mutableListOf<String?>()
+        loop.askMore(lastSession, "Who to?") { answers += it }
+        finishSpeaking()
+        onHeard!!.invoke(Heard.Nothing)
+        assertEquals(listOf<String?>(null), answers)
+
+        loop.askMore(lastSession, "Who to?") { answers += it }
+        finishSpeaking()
+        hear("stop")
+        assertEquals(listOf<String?>(null, null), answers)
+        assertTrue(bench.store.stopped)
+        assertFalse(loop.isRunning || isListening)
     }
 
     @Test fun `numbers in a question are read digit by digit`() {

@@ -73,6 +73,39 @@ class NotificationTest {
         assertEquals("app_not_allowed", list(arguments = """{"app":"camera"}""").code)
     }
 
+    @Test fun `one person can be asked for`() {
+        val group = notification("Family").copy(
+            messages = listOf(Message("Asha Rao", "Dinner at 8"), Message("Ravi", "Okay")),
+        )
+        show(notification("Asha", "Hi there friend"), group, notification("Ravi", "Hello"))
+        val reply = list(arguments = """{"from":"asha"}""")
+        assertEquals(listOf("Asha", "Family"), reply.items().map { it["from"] })
+        assertEquals(0, reply.data["not_read"])
+        assertEquals(emptyList<Any>(), list(arguments = """{"from":"mom"}""").items())
+    }
+
+    @Test fun `a reply to a person goes to their newest message after a yes`() {
+        fun answer(name: String) = bench.command(
+            "reply_to_notification", """{"from":"$name","message":"On my way"}""",
+        )
+        show(
+            notification("Asha", "Old news", canReply = false, key = "old"),
+            notification("Asha", "Where are you?", key = "new"),
+            notification("Family").copy(messages = listOf(Message("Ravi", "Hello"))),
+        )
+        assertNull(answer("Asha"))
+        assertEquals(
+            "Reply to Asha in WhatsApp. The message is: On my way",
+            bench.asked.single().action.description,
+        )
+        bench.yes()
+        assertEquals(listOf("reply new On my way"), notifications.calls)
+        // Ravi's own chat is meant, not the group.
+        assertEquals("no_message", answer("Ravi")?.code)
+        bench.store.allowedApps = emptySet()
+        assertEquals("no_message", answer("Asha")?.code)
+    }
+
     @Test fun `codes in many forms never come through`() {
         for ((title, texts) in listOf(
             "Asha" to listOf("482913 is your OTP"),

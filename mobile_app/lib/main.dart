@@ -6,8 +6,7 @@ import 'router/command_matcher.dart';
 import 'router/command_router.dart';
 import 'router/fast_path.dart';
 import 'setup_item.dart';
-import 'smart/backend_client.dart';
-import 'smart/connection.dart';
+import 'smart/claude.dart';
 import 'smart/smart_path.dart';
 import 'tools/tool_catalog.dart';
 import 'tools/tool_executor.dart';
@@ -16,16 +15,14 @@ import 'voice.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = JarvisDeviceApi();
-  final connections = ConnectionStore(device);
-  final client = BackendClient(connections);
+  final client = ClaudeClient();
   final executor = ToolExecutor(device);
   runApp(
     JarvisApp(
       home: HomePage(
         device: device,
         executor: executor,
-        router: await _router(device, connections, client),
-        connections: connections,
+        router: await _router(device, client),
         client: client,
         setup: setupItems(device),
       ),
@@ -35,15 +32,15 @@ Future<void> main() async {
 
 Future<CommandRouter> _router(
   JarvisDeviceApi device,
-  ConnectionStore connections,
-  BackendClient client,
+  ClaudeClient client,
 ) async {
   final executor = ToolExecutor(device);
-  final matcher = await CommandMatcher.load(await ToolCatalog.load());
+  final catalog = await ToolCatalog.load();
+  final matcher = await CommandMatcher.load(catalog);
   return CommandRouter(
     executor,
-    FastPath(matcher, executor),
-    SmartPath(device, executor, connections, client),
+    FastPath(matcher, executor, device.ask),
+    SmartPath(device, executor, catalog, client),
   );
 }
 
@@ -52,8 +49,7 @@ Future<CommandRouter> _router(
 Future<void> voiceMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = JarvisDeviceApi();
-  final connections = ConnectionStore(device);
-  final router = await _router(device, connections, BackendClient(connections));
+  final router = await _router(device, ClaudeClient());
   VoiceCommands.setUp(SpokenCommands(device, router));
 }
 

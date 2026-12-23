@@ -77,8 +77,11 @@ internal object Tools {
                 it.optional("location") { key -> it.text(key, 200) },
             )
         },
+        "read_chat" to { ReadChat(it.text("from", 100)) },
         "save_memory" to { SaveMemory(it.text("content", 1000)) },
-        "search_memories" to { SearchMemories(it.text("query", 200)) },
+        "search_memories" to {
+            SearchMemories(it.optional("query") { key -> it.text(key, 200) })
+        },
         "read_screen" to { ReadScreen },
         "tap_element" to { TapElement(it.text("element_id", 20)) },
         "type_text" to { TypeText(it.text("element_id", 20), it.text("text", 1000)) },
@@ -87,11 +90,17 @@ internal object Tools {
         "take_screenshot" to { TakeScreenshot },
         "global_action" to { GlobalAction(it.choice("action")) },
         "list_notifications" to {
-            ListNotifications(it.optional("app") { key -> it.text(key, 100) })
+            ListNotifications(
+                it.optional("app") { key -> it.text(key, 100) },
+                it.optional("from") { key -> it.text(key, 100) },
+            )
         },
         "open_notification" to { OpenNotification(it.text("notification_id", 20)) },
         "reply_to_notification" to {
-            ReplyToNotification(it.text("notification_id", 20), it.text("message", 1000))
+            val id = it.optional("notification_id") { key -> it.text(key, 20) }
+            val from = it.optional("from") { key -> it.text(key, 100) }
+            if ((id == null) == (from == null)) throw invalid("give either notification_id or from")
+            ReplyToNotification(id, from, it.text("message", 1000))
         },
         "dismiss_notifications" to { DismissNotifications(it.texts("notification_ids", 50, 20)) },
         "get_now_playing" to { GetNowPlaying },
